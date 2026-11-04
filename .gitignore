@@ -1,0 +1,13 @@
+﻿.venv/
+__pycache__/
+*.py[cod]
+.env
+.pytest_cache/
+.vscode/
+.idea/
+uploads/
+face_data/
+*.jpg
+*.jpeg
+*.png
+*.mp4
