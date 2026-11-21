@@ -21,10 +21,10 @@ from app.schemas.attendance import (
     SessionCreate,
     SessionEndResponse,
     SessionResponse,
-    StatusCounts,
 )
 from app.schemas.common import error_responses
 from app.services import access, attendance_service, audit_service, queries
+from app.services.session_view import build_session_responses
 from app.services.attendance_service import AttendanceError
 
 router = APIRouter(prefix="/api/v1/attendance", tags=["Attendance"], responses=error_responses(401, 403))
@@ -33,28 +33,6 @@ router = APIRouter(prefix="/api/v1/attendance", tags=["Attendance"], responses=e
 def _http_error(error: AttendanceError) -> HTTPException:
     code = status.HTTP_409_CONFLICT if error.code == "conflict" else status.HTTP_400_BAD_REQUEST
     return HTTPException(status_code=code, detail=error.message)
-
-
-def build_session_responses(db: DbSession, sessions: list[AttendanceSession]) -> list[SessionResponse]:
-    counts = queries.status_counts_by_session(db, [s.id for s in sessions])
-    enrolled = queries.enrolled_counts(db, list({s.course_id for s in sessions}))
-    return [
-        SessionResponse(
-            id=s.id,
-            course_id=s.course_id,
-            course_code=s.course.course_code,
-            course_name=s.course.course_name,
-            classroom_id=s.classroom_id,
-            classroom_name=s.classroom.classroom_name,
-            status=s.status,
-            start_time=s.start_time,
-            end_time=s.end_time,
-            created_at=s.created_at,
-            created_by=s.created_by,
-            counts=StatusCounts(**counts.get(s.id, {}), enrolled=enrolled.get(s.course_id, 0)),
-        )
-        for s in sessions
-    ]
 
 
 def _get_session(db: DbSession, user: CurrentUser, session_id: int, manage: bool = False) -> AttendanceSession:

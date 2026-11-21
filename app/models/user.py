@@ -1,10 +1,15 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
 from app.models.enums import UserRole, enum_column
+
+if TYPE_CHECKING:  # yalnızca tip denetimi için; döngüsel içe aktarmayı önler
+    from app.models.student import Student
+    from app.models.teacher import Teacher
 
 
 class User(Base):
