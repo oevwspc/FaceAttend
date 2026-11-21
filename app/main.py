@@ -1,29 +1,78 @@
-from fastapi import FastAPI
+import logging
+from contextlib import asynccontextmanager
 
-from app.database.connection import Base, engine
-from app.models.student import Student
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+
+from app.api.routes.authentication import router as auth_router
+from app.api.routes.classrooms import router as classroom_router
+from app.api.routes.courses import router as course_router
 from app.api.routes.students import router as student_router
+from app.api.routes.teachers import router as teacher_router
+from app.api.routes.users import router as user_router
+from app.core.config import DEV_SECRET_MARKER, get_settings
+from app.database.connection import engine
+
+settings = get_settings()
+logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+logger = logging.getLogger("faceattend")
+
+TAGS = [
+    {"name": "System", "description": "Sağlık kontrolü"},
+    {"name": "Authentication", "description": "Giriş, çıkış, parola ve oturum yönetimi (JWT)"},
+    {"name": "Users", "description": "Kullanıcı hesapları — yalnızca admin"},
+    {"name": "Students", "description": "Öğrenci kayıtları. Biyometrik veri bu cevaplarda yer almaz."},
+    {"name": "Teachers", "description": "Öğretmen kayıtları"},
+    {"name": "Courses", "description": "Dersler, öğretmen ataması, öğrenci kayıtları ve ders programı"},
+    {"name": "Classrooms", "description": "Derslikler ve kapasiteleri"},
+]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Şema migration'ları uygulama başlamadan önce `python -m app.database.migrate` ile çalıştırılır.
+    if DEV_SECRET_MARKER in settings.jwt_secret_key:
+        logger.warning("Geliştirme JWT anahtarı kullanılıyor; üretimde JWT_SECRET_KEY değiştirilmelidir.")
+    yield
 
 
 app = FastAPI(
     title="FaceAttend API",
-    description="Yüz tanıma destekli yoklama sistemi API'si",
-    version="0.2.0",
+    description=(
+        "Yüz tanıma destekli yoklama sistemi API'si.\n\n"
+        "**Kimlik doğrulama:** `POST /api/v1/auth/login` ile alınan anahtar "
+        "`Authorization: Bearer <token>` başlığıyla gönderilir. Swagger'da sağ üstteki **Authorize** "
+        "düğmesine kullanıcı adı ve parolanızı girerek tüm endpoint'leri deneyebilirsiniz."
+    ),
+    version=settings.app_version,
+    openapi_tags=TAGS,
+    lifespan=lifespan,
 )
 
 
-@app.on_event("startup")
-def startup():
-    Base.metadata.create_all(bind=engine)
-
-
-@app.get("/api/v1/health", tags=["System"])
+@app.get(
+    "/api/v1/health",
+    tags=["System"],
+    summary="Sağlık kontrolü",
+    responses={503: {"description": "Veritabanına ulaşılamıyor"}},
+)
 def health_check():
-    return {
-        "status": "ok",
-        "service": "FaceAttend API",
-        "version": "0.2.0",
-    }
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        database = "ok"
+    except Exception:
+        logger.exception("Sağlık kontrolünde veritabanına ulaşılamadı")
+        database = "unavailable"
+    body = {"status": "ok" if database == "ok" else "degraded", "service": settings.app_name,
+            "version": settings.app_version, "database": database}
+    return JSONResponse(body, status_code=200 if database == "ok" else 503)
 
 
+app.include_router(auth_router)
+app.include_router(user_router)
 app.include_router(student_router)
+app.include_router(teacher_router)
+app.include_router(course_router)
+app.include_router(classroom_router)

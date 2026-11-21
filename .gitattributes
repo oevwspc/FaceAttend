@@ -1,0 +1,8 @@
+# Depoda tüm metin dosyaları LF satır sonuyla tutulur.
+# Linux konteynerlerinde çalışan betikler CRLF ile bozulur.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.onnx binary
