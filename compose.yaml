@@ -37,8 +37,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-faceattend}
       POSTGRES_USER: ${POSTGRES_USER:-faceattend}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
+    # Yalnızca bu bilgisayardan erişilebilir; aynı ağdaki başka cihazlar veritabanına bağlanamaz.
+    # IPv6 yerel adresi de gerekli: Windows'ta "localhost" önce ::1'e çözülür, yoksa her bağlantı ~10 sn bekler.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
+      - "[::1]:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

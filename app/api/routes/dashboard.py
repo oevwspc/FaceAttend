@@ -5,7 +5,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import DbSession, StaffUser
-from app.api.routes.attendance import build_session_responses
 from app.models.attendance import AttendanceSession
 from app.models.audit_log import AuditLog
 from app.models.classroom import Classroom
@@ -17,6 +16,7 @@ from app.models.user import User
 from app.schemas.common import error_responses
 from app.schemas.report import ActivityItem, DashboardResponse, Totals, TrendPoint
 from app.services import access, queries, report_service
+from app.services.session_view import build_session_responses
 
 router = APIRouter(prefix="/api/v1/dashboard", tags=["Dashboard"], responses=error_responses(401, 403))
 

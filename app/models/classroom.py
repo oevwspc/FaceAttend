@@ -1,9 +1,13 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.connection import Base
+
+if TYPE_CHECKING:  # yalnızca tip denetimi için; döngüsel içe aktarmayı önler
+    from app.models.course import CourseSchedule
 
 
 class Classroom(Base):
