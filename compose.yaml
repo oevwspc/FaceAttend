@@ -8,7 +8,7 @@ services:
     volumes:
       - ./app:/app/app
     environment:
-      DATABASE_URL: postgresql://faceattend:devpassword@db:5432/faceattend
+      DATABASE_URL: postgresql+psycopg://faceattend:devpassword@db:5432/faceattend
     depends_on:
       db:
         condition: service_healthy
