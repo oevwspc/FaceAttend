@@ -2,8 +2,9 @@
 
 Yüz tanıma destekli yoklama yönetim sistemi (bitirme projesi).
 
-> Proje geliştirme aşamasındadır. Şu an backend temeli (kimlik doğrulama, roller, öğrenci/öğretmen/ders/derslik
-> yönetimi) tamamdır. Yoklama, yüz tanıma ve web arayüzü sonraki fazlarda eklenecektir.
+> Proje geliştirme aşamasındadır. Backend temeli (kimlik doğrulama, roller, öğrenci/öğretmen/ders/derslik
+> yönetimi) ve yoklama sistemi (oturumlar, kayıtlar, düzeltme geçmişi, raporlar, CSV) tamamdır.
+> Yüz tanıma ve web arayüzü sonraki fazlarda eklenecektir.
 
 ## Hızlı başlangıç (Windows + Docker Desktop)
 
@@ -43,6 +44,28 @@ Yeni bir model değişikliğinden sonra migration üretmek için:
 ```powershell
 .venv\Scripts\python.exe -m alembic revision --autogenerate -m "aciklama"
 ```
+
+## Yoklama akışı
+
+1. Öğretmen (veya admin) dersi ve dersliği seçerek oturum oluşturur: `POST /api/v1/attendance/sessions` → `planned`
+2. Oturumu başlatır: `POST .../sessions/{id}/start` → `active`. Aynı ders veya derslikte aynı anda tek açık oturum olabilir.
+3. Yoklama alınır: manuel olarak `POST .../sessions/{id}/records` (Faz 4'te yüz tanıma da aynı servisi kullanacak).
+   - Öğrenci derse kayıtlı değilse kayıt reddedilir (400).
+   - Öğrencinin bu oturumda zaten kaydı varsa yeni kayıt açılmaz; mevcut kayıt döner (`created: false`).
+     Veritabanındaki `UNIQUE(student_id, attendance_session_id)` kısıtı eşzamanlı isteklerde de tekrarı engeller.
+4. Oturum bitirilir: `POST .../sessions/{id}/end` → `ended`. Kaydı olmayan kayıtlı öğrenciler otomatik
+   `absent` (yöntem: `system`) işaretlenir (`mark_absent=false` ile kapatılabilir).
+5. Öğretmen kayıtları düzeltebilir: `PATCH /api/v1/attendance/records/{id}`. Her düzeltme önceki/yeni durum,
+   gerekçe ve düzelten kullanıcıyla birlikte geçmişe yazılır.
+
+Durumlar: `present` (var), `late` (geç), `absent` (yok), `excused` (mazeretli).
+Yüz tanımayla gelen öğrenci, oturum başladıktan `LATE_AFTER_MINUTES` (varsayılan 15) dakika sonra gelirse `late` sayılır.
+
+**Katılım oranı** = (present + late) / (present + late + absent). Mazeretli kayıtlar hesaba katılmaz.
+
+**Raporlar:** `/api/v1/reports/summary`, `/reports/courses/{id}`, `/reports/students/{id}` ve
+`/reports/export.csv` (Excel uyumlu: `;` ayırıcı, UTF-8 BOM). Tarih filtreleri `Europe/Istanbul` saatine göredir.
+Pano verileri `/api/v1/dashboard` ucundan veritabanından anlık hesaplanır.
 
 ## Roller
 

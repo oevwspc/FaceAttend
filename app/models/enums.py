@@ -25,6 +25,7 @@ class AttendanceStatus(StrEnum):
 class RecognitionMethod(StrEnum):
     FACE = "face"
     MANUAL = "manual"
+    SYSTEM = "system"  # Oturum kapanırken kaydı olmayan öğrenciler otomatik "absent" işaretlenir.
 
 
 class FaceEnrollmentStatus(StrEnum):

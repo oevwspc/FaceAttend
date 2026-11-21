@@ -5,9 +5,12 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from app.api.routes.attendance import router as attendance_router
 from app.api.routes.authentication import router as auth_router
 from app.api.routes.classrooms import router as classroom_router
 from app.api.routes.courses import router as course_router
+from app.api.routes.dashboard import router as dashboard_router
+from app.api.routes.reports import router as report_router
 from app.api.routes.students import router as student_router
 from app.api.routes.teachers import router as teacher_router
 from app.api.routes.users import router as user_router
@@ -26,6 +29,9 @@ TAGS = [
     {"name": "Teachers", "description": "Öğretmen kayıtları"},
     {"name": "Courses", "description": "Dersler, öğretmen ataması, öğrenci kayıtları ve ders programı"},
     {"name": "Classrooms", "description": "Derslikler ve kapasiteleri"},
+    {"name": "Attendance", "description": "Yoklama oturumları, kayıtlar, tekrar önleme ve manuel düzeltme geçmişi"},
+    {"name": "Reports", "description": "Katılım istatistikleri ve CSV dışa aktarma"},
+    {"name": "Dashboard", "description": "Pano istatistikleri (veritabanından anlık)"},
 ]
 
 
@@ -76,3 +82,6 @@ app.include_router(student_router)
 app.include_router(teacher_router)
 app.include_router(course_router)
 app.include_router(classroom_router)
+app.include_router(attendance_router)
+app.include_router(report_router)
+app.include_router(dashboard_router)
