@@ -55,7 +55,7 @@ def test_legacy_database_keeps_existing_students():
             names = connection.execute(text("SELECT full_name FROM students ORDER BY id")).scalars().all()
             version = connection.scalar(text("SELECT version_num FROM alembic_version"))
         assert names == ["Eski Kayıt 1", "Eski Kayıt 2"]
-        assert version == "0002"
+        assert version == "0003"
         tables = set(inspect(engine).get_table_names())
         assert {"users", "teachers", "courses", "attendance_records", "face_enrollments"} <= tables
         assert "user_id" in {c["name"] for c in inspect(engine).get_columns("students")}

@@ -1,16 +1,19 @@
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import AdminUser, CurrentUser, DbSession, Pagination, conflict, forbidden, not_found
+from app.models.attendance import AttendanceRecord, AttendanceSession
 from app.models.course import Course, CourseEnrollment
 from app.models.student import Student
+from app.schemas.attendance import StudentAttendanceItem
 from app.schemas.common import error_responses
 from app.schemas.course import CourseResponse
 from app.schemas.student import StudentCreate, StudentResponse, StudentUpdate
-from app.services import access, audit_service
+from app.services import access, audit_service, queries
 
 router = APIRouter(prefix="/api/v1/students", tags=["Students"], responses=error_responses(401, 403))
 
@@ -148,3 +151,53 @@ def list_student_courses(student_id: int, user: CurrentUser, db: DbSession):
         .order_by(Course.course_code)
     )
     return list(db.scalars(access.filter_courses(statement, user)))
+
+
+@router.get(
+    "/{student_id}/attendance",
+    response_model=list[StudentAttendanceItem],
+    responses=error_responses(404),
+    summary="Öğrencinin yoklama geçmişi",
+    description=(
+        "Öğrenci kendi geçmişini, öğretmen yalnızca kendi derslerindeki kayıtları, admin tümünü görür. "
+        "Tarihler yerel saat dilimine göredir; bitiş günü dahildir. En yeni kayıt önce gelir."
+    ),
+)
+def student_attendance(
+    student_id: int,
+    user: CurrentUser,
+    db: DbSession,
+    response: Response,
+    pagination: Annotated[Pagination, Depends()],
+    course_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+):
+    _get_visible_student(db, user, student_id)
+    statement = (
+        queries.visible_records(user)
+        .where(AttendanceRecord.student_id == student_id)
+        .add_columns(Course.course_code, Course.course_name, queries.session_time().label("session_at"))
+        .order_by(queries.session_time().desc(), AttendanceRecord.id.desc())
+    )
+    statement = queries.apply_date_range(statement, date_from, date_to)
+    if course_id is not None:
+        statement = statement.where(AttendanceSession.course_id == course_id)
+
+    total = db.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
+    response.headers["X-Total-Count"] = str(total)
+    rows = db.execute(statement.offset(pagination.skip).limit(pagination.limit))
+    return [
+        StudentAttendanceItem(
+            record_id=record.id,
+            attendance_session_id=record.attendance_session_id,
+            course_id=record.session.course_id,
+            course_code=code,
+            course_name=name,
+            session_date=session_at,
+            attendance_status=record.attendance_status,
+            recognition_method=record.recognition_method,
+            recorded_at=record.recorded_at,
+        )
+        for record, code, name, session_at in rows
+    ]

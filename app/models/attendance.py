@@ -13,7 +13,7 @@ class AttendanceSession(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     course_id: Mapped[int] = mapped_column(sa.ForeignKey("courses.id", ondelete="RESTRICT"), index=True)
     classroom_id: Mapped[int] = mapped_column(sa.ForeignKey("classrooms.id", ondelete="RESTRICT"), index=True)
-    start_time: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    start_time: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True), index=True)
     end_time: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     status: Mapped[AttendanceSessionStatus] = mapped_column(
         enum_column(AttendanceSessionStatus, "attendance_session_status"),
@@ -49,7 +49,9 @@ class AttendanceRecord(Base):
         enum_column(RecognitionMethod, "recognition_method")
     )
     confidence: Mapped[float | None] = mapped_column(sa.Float)
-    recorded_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), server_default=sa.func.now())
+    recorded_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now(), index=True
+    )
     reviewed_by: Mapped[int | None] = mapped_column(sa.ForeignKey("users.id", ondelete="SET NULL"))
 
     session: Mapped[AttendanceSession] = relationship(back_populates="records")
