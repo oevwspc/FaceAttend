@@ -150,3 +150,12 @@ def fake_engine():
     override_face_engine(engine)
     yield engine
     override_face_engine(None)
+
+
+@pytest.fixture(autouse=True)
+def _reset_warn_once():
+    """Öğrenci kimlikleri her testte 1'den başladığı için 'bir kez uyar' durumu testler arasında sıfırlanır."""
+    from app.services import recognition_service
+
+    recognition_service._warned.clear()
+    yield

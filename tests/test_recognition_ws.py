@@ -411,3 +411,20 @@ def test_uvicorn_ws_message_size_limited():
     for path in ("Dockerfile", "compose.yaml"):
         text = Path(path).read_text(encoding="utf-8")
         assert "--ws-max-size 2400000" in text, path
+
+
+@pytest.mark.security
+def test_revoked_student_not_named_after_being_recorded(client, db, ctx):
+    """M6: yoklaması yazılmış öğrencinin kaydı iptal edilince sonraki karede adı dönmemeli."""
+    from app.models import FaceEnrollment
+    from app.models.enums import FaceEnrollmentStatus
+
+    with ready_ws(client, ctx) as ws:
+        ws.send_bytes(make_frame(1))
+        assert ws.receive_json()["faces"][0]["result"] == "recognized_and_recorded"
+        db.execute(update(FaceEnrollment).where(FaceEnrollment.student_id == ctx["ids"][0])
+                   .values(enrollment_status=FaceEnrollmentStatus.REVOKED))
+        db.commit()
+        ws.send_bytes(make_frame(1))
+        face = ws.receive_json()["faces"][0]
+    assert face["result"] == "unknown_face" and "student" not in face

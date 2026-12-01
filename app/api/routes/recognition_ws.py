@@ -28,12 +28,12 @@ from app.face import crypto
 from app.face.crypto import FaceCryptoUnavailable
 from app.face.engine import FaceAnalysis, FaceEngine, FaceEngineUnavailable, get_face_engine
 from app.face.image import MAX_LONG_SIDE, MAX_SHORT_SIDE, InvalidImage, decode_frame
-from app.face.matcher import Decision, Gallery, match_faces
+from app.face.matcher import Gallery, match_faces
 from app.models.attendance import AttendanceSession
 from app.models.enums import AttendanceSessionStatus
 from app.models.user import User, UserSession
 from app.services import access, recognition_service
-from app.services.recognition_service import DUPLICATE, FaceOutcome, SessionClosed
+from app.services.recognition_service import FaceOutcome, SessionClosed
 
 logger = logging.getLogger("faceattend.recognition.ws")
 
@@ -143,7 +143,6 @@ class RecognitionConnection:
         self.last_frame_started = 0.0
         self.last_check = 0.0
         self.last_gallery = 0.0
-        self.recorded: dict[int, dict] = {}  # öğrenci -> önceki "duplicate" mesajı için bilgiler
         self.auth: _Auth | None = None
         self.engine: FaceEngine | None = None
         self.gallery: Gallery | None = None
@@ -187,7 +186,6 @@ class RecognitionConnection:
                 if task is not None and not task.done():
                     task.cancel()
             self.gallery = None
-            self.recorded.clear()
 
     async def _watchdog(self) -> None:
         while not self.closed:
@@ -319,32 +317,10 @@ class RecognitionConnection:
             self.gallery, [face.embedding for face in faces],
             settings.face_match_low_threshold, settings.face_match_high_threshold,
         )
-        results: list[dict | None] = [None] * len(faces)
-        pending_indices = []
-        for index, (face, match) in enumerate(zip(faces, matches, strict=True)):
-            cached = self.recorded.get(match.student_id) if match.decision != Decision.UNKNOWN else None
-            if cached is not None:
-                # Bu bağlantıda yoklaması zaten yazılmış öğrenci: veritabanına gitmeden tekrar sonucu.
-                results[index] = {
-                    "result": DUPLICATE, "box": list(face.box), "detection_score": round(face.score, 4),
-                    **cached, "similarity": round(match.similarity, 4),
-                }
-            else:
-                pending_indices.append(index)
-        if pending_indices:
-            messages = await run_in_threadpool(
-                _apply, self.session_id, self.auth.user_id,
-                [faces[i] for i in pending_indices], [matches[i] for i in pending_indices],
-            )
-            for index, message in zip(pending_indices, messages, strict=True):
-                results[index] = message
-                if message["result"] in ("recognized_and_recorded", DUPLICATE):
-                    self.recorded[message["student"]["id"]] = {
-                        "student": message["student"],
-                        "attendance_status": message.get("attendance_status"),
-                        "record_id": message.get("record_id"),
-                    }
-        return results  # type: ignore[return-value]
+        # Her yüz her karede veritabanında yeniden denetlenir (yüz kaydı aktif mi, öğrenci derste mi):
+        # bağlantı içi önbellek kullanılmaz; böylece kaydı iptal edilen öğrencinin adı bir sonraki karede
+        # artık dönmez (inceleme bulgusu M6).
+        return await run_in_threadpool(_apply, self.session_id, self.auth.user_id, faces, matches)
 
 
 def _ms(started: float) -> int:

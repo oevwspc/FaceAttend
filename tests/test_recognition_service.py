@@ -1,5 +1,7 @@
 import threading
 
+import numpy as np
+
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import delete, func, select
@@ -240,3 +242,37 @@ def test_high_match_still_records_after_rejection(db, ctx):
     recognition_service.reject_candidate(db, first.candidate_id, db.get(User, ctx["actor"]))
     [high] = apply_matches(db, ctx["session"].id, ctx["actor"], [face(1)], [rec(sid)])
     assert high.result == "recognized_and_recorded"
+
+
+@pytest.mark.security
+def test_malformed_representation_does_not_break_course_gallery(db, setup):  # noqa: F811
+    """M4: tek bir bozuk yüz temsili (yanlış boyut / NaN) bütün dersin galerisini bozmamalı."""
+    import numpy as np
+
+    a, b, c = [s["id"] for s in setup["students"]]
+    enroll(db, a, [student_vector(0)])
+    enroll(db, b, [np.ones(64, dtype=np.float32)])  # yanlış boyut
+    enroll(db, c, [np.full(128, np.nan, dtype=np.float32), student_vector(2)])  # bir örnek bozuk
+    gallery = load_gallery(db, setup["course"]["id"])
+    assert sorted(set(gallery.owners.tolist())) == [a, c]
+    assert gallery.matrix.shape == (2, 128)
+
+
+def test_undecryptable_warning_logged_once_per_student(db, setup, caplog):  # noqa: F811
+    """M5: galeri her yenilendiğinde aynı uyarı tekrar tekrar WARNING olarak basılmamalı."""
+    import logging
+
+    a, b, _ = [s["id"] for s in setup["students"]]
+    enrollment = enroll(db, b, [student_vector(1)])
+    enrollment.encrypted_face_representation = EmbeddingCipher(Fernet.generate_key().decode()).encrypt(
+        [student_vector(1)], "x"
+    )
+    enroll(db, a, [np.ones(64, dtype=np.float32)])  # farklı bir sorun: ayrı uyarı
+    db.commit()
+    caplog.set_level(logging.DEBUG, logger="faceattend.recognition")
+    for _ in range(3):
+        load_gallery(db, setup["course"]["id"])
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 2  # her kayıt/sorun için bir kez
+    assert {r.args[0] for r in warnings} == {a, b}
+    assert sum(1 for r in caplog.records if r.levelno == logging.DEBUG) == 4  # tekrarlar gizlenmedi, DEBUG'da

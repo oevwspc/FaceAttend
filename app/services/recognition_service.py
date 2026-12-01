@@ -5,9 +5,11 @@ hiçbir şey saklanmaz. Görüntü ve yüz vektörleri loglanmaz.
 """
 
 import logging
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+import numpy as np
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -95,10 +97,31 @@ def load_gallery(db: Session, course_id: int) -> Gallery:
     samples = {}
     for student_id, blob in rows:
         try:
-            samples[student_id] = cipher.decrypt(blob)
+            vectors = cipher.decrypt(blob)
         except UndecryptableRepresentation:
-            logger.warning("Yüz kaydı çözülemedi, tanımada kullanılmıyor: student_id=%s", student_id)
+            _warn_once(student_id, "Yüz kaydı çözülemedi, tanımada kullanılmıyor: student_id=%s")
+            continue
+        usable = [v for v in vectors if v.shape == (EMBEDDING_DIM,) and np.isfinite(v).all()]
+        if len(usable) != len(vectors):
+            _warn_once(student_id, "Yüz kaydında geçersiz örnek(ler) atlandı (boyut veya değer): student_id=%s")
+        if usable:
+            samples[student_id] = usable
     return Gallery.from_samples(samples)
+
+
+EMBEDDING_DIM = 128
+_warned: set[tuple[int, str]] = set()
+_warned_lock = threading.Lock()
+
+
+def _warn_once(student_id: int, message: str) -> None:
+    """Aynı kayıt için aynı uyarıyı süreç başına bir kez WARNING, sonra DEBUG düzeyinde loglar
+    (galeri her bağlantıda düzenli yenilendiği için uyarı tekrar tekrar basılmasın)."""
+    key = (student_id, message)
+    with _warned_lock:
+        first = key not in _warned
+        _warned.add(key)
+    logger.log(logging.WARNING if first else logging.DEBUG, message, student_id)
 
 
 def _eligible(db: Session, session: AttendanceSession, student_id: int) -> bool:
