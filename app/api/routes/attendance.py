@@ -171,17 +171,20 @@ def start_session(session_id: int, user: CurrentUser, db: DbSession):
 )
 def end_session(session_id: int, user: CurrentUser, db: DbSession, mark_absent: bool = True, force: bool = False):
     session = _get_session(db, user, session_id, manage=True)
+    # Oturum satırı kilitlenir: işlenmekte olan yüz tanıma / aday onayı işlemleri (paylaşımlı kilit alırlar)
+    # bitene kadar beklenir; böylece onların açtığı adaylar sayılır ve bitmiş oturuma kayıt düşmez.
+    recognition_service.lock_session(db, session.id)
     pending = recognition_service.count_pending(db, session.id)
     if pending and not force:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"{pending} aday onay bekliyor; önce onaylayın/reddedin veya force=true ile bitirin.",
         )
+    expired = recognition_service.expire_pending(db, session.id, commit=False)  # end_session ile aynı işlemde
     try:
         marked = attendance_service.end_session(db, session, user, mark_absent=mark_absent)
     except AttendanceError as error:
         raise _http_error(error) from None
-    expired = recognition_service.expire_pending(db, session.id) if pending else 0
     base = build_session_responses(db, [session])[0]
     return SessionEndResponse(**base.model_dump(), marked_absent=marked, expired_candidates=expired)
 

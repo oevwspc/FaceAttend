@@ -193,15 +193,31 @@ def _apply_one(db: Session, session: AttendanceSession, actor: User, face: FaceA
     return FaceOutcome(PENDING_REVIEW, face.box, face.score, student, similarity, candidate_id=candidate_id)
 
 
+def lock_session(db: Session, session_id: int, shared: bool = False) -> AttendanceSession | None:
+    """Oturum satırını kilitler ve güncel halini okur.
+
+    Kilit sırası her yerde aynıdır (önce oturum, sonra adaylar): bitirme FOR UPDATE, tanıma ve onay FOR SHARE.
+    """
+    return db.scalar(
+        select(AttendanceSession)
+        .where(AttendanceSession.id == session_id)
+        .with_for_update(read=shared)
+        .execution_options(populate_existing=True)
+    )
+
+
 def apply_matches(
     db: Session, session_id: int, actor_id: int, faces: list[FaceAnalysis], matches: list[Match]
 ) -> list[FaceOutcome]:
-    """Bir karedeki tüm yüzlerin kararlarını tek işlemde uygular."""
-    session = db.get(AttendanceSession, session_id)
-    if session is None or session.status != AttendanceSessionStatus.ACTIVE:
-        raise SessionClosed
-    actor = db.get(User, actor_id)
+    """Bir karedeki tüm yüzlerin kararlarını tek işlemde uygular.
+
+    Oturum satırı paylaşımlı kilitlenir: aynı anda bitirilen oturuma kayıt veya aday düşmez.
+    """
     try:
+        session = lock_session(db, session_id, shared=True)
+        if session is None or session.status != AttendanceSessionStatus.ACTIVE:
+            raise SessionClosed
+        actor = db.get(User, actor_id)
         outcomes = [_apply_one(db, session, actor, face, match) for face, match in zip(faces, matches, strict=True)]
         db.commit()
     except BaseException:
@@ -237,8 +253,13 @@ def _lock_candidate(db: Session, candidate_id: int) -> RecognitionCandidate:
 def approve_candidate(db: Session, candidate_id: int, user: User) -> RecognitionCandidate:
     """Adayı onaylar ve yoklamayı yazar; aday güncellemesi ile yoklama kaydı tek işlemde kalıcı olur."""
     try:
+        session_id = db.scalar(
+            select(RecognitionCandidate.attendance_session_id).where(RecognitionCandidate.id == candidate_id)
+        )
+        if session_id is None:
+            raise CandidateError("Aday bulunamadı.", 404)
+        session = lock_session(db, session_id, shared=True)  # önce oturum, sonra aday (kilit sırası)
         candidate = _lock_candidate(db, candidate_id)
-        session = candidate.session
         if session.status != AttendanceSessionStatus.ACTIVE:
             raise CandidateError("Oturum yoklamaya açık değil; aday onaylanamaz.", 409)
         enrollment_active = db.scalar(
@@ -302,7 +323,7 @@ def count_pending(db: Session, session_id: int) -> int:
     )
 
 
-def expire_pending(db: Session, session_id: int) -> int:
+def expire_pending(db: Session, session_id: int, commit: bool = True) -> int:
     result = db.execute(
         update(RecognitionCandidate)
         .where(
@@ -311,5 +332,6 @@ def expire_pending(db: Session, session_id: int) -> int:
         )
         .values(status=CandidateStatus.EXPIRED, decided_at=datetime.now(UTC))
     )
-    db.commit()
+    if commit:
+        db.commit()
     return result.rowcount

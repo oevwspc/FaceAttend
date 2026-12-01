@@ -173,3 +173,61 @@ def test_end_without_candidates_unchanged(client, setup):  # noqa: F811
     response = client.post(f"/api/v1/attendance/sessions/{session['id']}/end", headers=h)
     assert response.status_code == 200
     assert response.json()["expired_candidates"] == 0 and response.json()["marked_absent"] == 3
+
+
+def test_end_waits_for_inflight_recognition_and_sees_its_candidate(client, db, ctx):
+    """İnceleme bulgusu I1: bitirme isteği, işlenmekte olan bir tanıma işlemini beklemeli ve onun açtığı
+    adayı görmeli; aksi halde aday bitmiş oturumda sonsuza dek 'pending' kalıyordu."""
+    from app.models import AttendanceSession
+
+    client.post(url(ctx, f"/{ctx['candidate_id']}/reject"), headers=ctx["h"])  # mevcut adayı kapat
+    holder = SessionLocal()
+    try:
+        # Tanıma işlemi gibi: oturum satırını paylaşımlı kilitle, aday ekle, henüz commit etme.
+        holder.scalar(select(AttendanceSession).where(AttendanceSession.id == ctx["session"].id).with_for_update(read=True))
+        holder.add(RecognitionCandidate(
+            attendance_session_id=ctx["session"].id, student_id=ctx["ids"][1], similarity=0.4
+        ))
+        holder.flush()
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(
+            r=client.post(f"/api/v1/attendance/sessions/{ctx['session'].id}/end", headers=ctx["h"])
+        ))
+        thread.start()
+        thread.join(timeout=1.0)
+        holder.commit()
+    finally:
+        holder.close()
+    thread.join(timeout=30)
+    assert result["r"].status_code == 409, result["r"].text
+
+
+def test_concurrent_approve_and_force_end_is_consistent(client, db, ctx):
+    """Onay ve zorla bitirme aynı anda: kilitlenme (deadlock) veya 500 olmamalı; sonuç tutarlı olmalı."""
+    barrier = threading.Barrier(2)
+    results = {}
+    approve_url = url(ctx, f"/{ctx['candidate_id']}/approve")  # ORM nesnesine iş parçacıklarından dokunma
+    end_url = f"/api/v1/attendance/sessions/{ctx['session'].id}/end?force=true"
+
+    def approver():
+        barrier.wait()
+        results["approve"] = client.post(approve_url, headers=ctx["h"]).status_code
+
+    def ender():
+        barrier.wait()
+        results["end"] = client.post(end_url, headers=ctx["h"]).status_code
+
+    threads = [threading.Thread(target=approver), threading.Thread(target=ender)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=30)
+    assert results["end"] == 200
+    candidate = db.get(RecognitionCandidate, ctx["candidate_id"])
+    db.refresh(candidate)
+    record = db.scalar(select(AttendanceRecord).where(AttendanceRecord.student_id == ctx["ids"][0]))
+    if results["approve"] == 200:
+        assert candidate.status == CandidateStatus.APPROVED and record.recognition_method == RecognitionMethod.FACE
+    else:
+        assert results["approve"] == 409
+        assert candidate.status == CandidateStatus.EXPIRED and record.recognition_method == RecognitionMethod.SYSTEM
