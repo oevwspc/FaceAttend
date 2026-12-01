@@ -10,6 +10,7 @@ from app.api.routes.authentication import router as auth_router
 from app.api.routes.classrooms import router as classroom_router
 from app.api.routes.courses import router as course_router
 from app.api.routes.dashboard import router as dashboard_router
+from app.api.routes.face_enrollments import router as face_enrollment_router
 from app.api.routes.reports import router as report_router
 from app.api.routes.students import router as student_router
 from app.api.routes.teachers import router as teacher_router
@@ -33,6 +34,11 @@ TAGS = [
     {"name": "Attendance", "description": "Yoklama oturumları, kayıtlar, tekrar önleme ve manuel düzeltme geçmişi"},
     {"name": "Reports", "description": "Katılım istatistikleri ve CSV dışa aktarma"},
     {"name": "Dashboard", "description": "Pano istatistikleri (veritabanından anlık)"},
+    {
+        "name": "Face Enrollment",
+        "description": "Rızaya dayalı yüz kaydı — yalnızca admin. Görüntüler saklanmaz; yüz vektörleri şifrelidir "
+        "ve hiçbir cevapta yer almaz.",
+    },
 ]
 
 
@@ -88,3 +94,4 @@ app.include_router(classroom_router)
 app.include_router(attendance_router)
 app.include_router(report_router)
 app.include_router(dashboard_router)
+app.include_router(face_enrollment_router)

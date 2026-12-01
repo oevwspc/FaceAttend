@@ -138,3 +138,15 @@ def make_student_account(client, db):
         return student, auth_headers(client, name)
 
     return factory
+
+
+@pytest.fixture
+def fake_engine():
+    """Gerçek model yerine sahte yüz motoru (birim/API testleri için)."""
+    from app.face.engine import override_face_engine
+    from tests.face_fakes import FakeFaceEngine
+
+    engine = FakeFaceEngine()
+    override_face_engine(engine)
+    yield engine
+    override_face_engine(None)
