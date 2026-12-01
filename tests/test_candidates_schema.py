@@ -17,7 +17,7 @@ def test_migration_creates_candidates_table(db):
     assert "uq_recognition_candidates_pending" in indexes
 
 
-def _session_and_student(db, setup):
+def _session_and_student(db, setup):  # noqa: F811
     session = AttendanceSession(course_id=setup["course"]["id"], classroom_id=setup["room"]["id"])
     db.add(session)
     db.flush()

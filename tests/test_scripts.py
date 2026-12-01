@@ -27,5 +27,7 @@ def test_compute_rates_empty_lists():
 
 @pytest.mark.parametrize("script", ["scripts/ws_test_client.py", "scripts/evaluate_thresholds.py"])
 def test_scripts_show_help(script):
-    result = subprocess.run([sys.executable, script, "--help"], capture_output=True, text=True, timeout=60)
+    result = subprocess.run(  # noqa: S603 (sabit betik yolları)
+        [sys.executable, script, "--help"], capture_output=True, text=True, timeout=60
+    )
     assert result.returncode == 0, result.stderr
