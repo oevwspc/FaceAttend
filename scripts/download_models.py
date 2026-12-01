@@ -52,6 +52,9 @@ def download(url: str, target: Path, expected_size: int) -> None:
 
 
 def main() -> int:
+    # Windows konsolunda Türkçe karakterler için
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dest", default="models", help="hedef klasör (varsayılan: models)")
     args = parser.parse_args()
