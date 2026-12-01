@@ -63,6 +63,33 @@ def test_rejects_jpeg_header_declaring_huge_dimensions(monkeypatch):
     assert _code(bytes(data)) == "too_large"
 
 
+def test_jpeg_with_junk_before_marker_is_not_decoded(monkeypatch):
+    """İnceleme bulgusu C2: segmentler arasına çöp bayt konunca başlık okunamıyordu ve görüntü tam çözülüyordu.
+    libjpeg bu baytları atlayıp 8000x8000 görüntüyü belleğe açabilir; başlığı okunamayan dosya hiç çözülmemeli."""
+    monkeypatch.setattr(image_module.cv2, "imdecode", lambda *a, **k: pytest.fail("imdecode çağrıldı"))
+    data = bytearray(make_frame(1, fmt="jpg", flat=True))
+    sof = data.find(b"\xff\xc0")
+    data[sof + 5 : sof + 9] = (8000).to_bytes(2, "big") * 2
+    app0_end = 2 + 2 + int.from_bytes(data[4:6], "big")  # SOI + APP0 işareti + APP0 uzunluğu
+    junk = bytes(data[:app0_end]) + b"\x00\x00" + bytes(data[app0_end:])
+    assert read_dimensions(junk) is None
+    assert _code(junk) == "decode_failed"
+
+
+def test_opencv_pixel_limit_configured():
+    import os
+
+    assert int(os.environ["OPENCV_IO_MAX_IMAGE_PIXELS"]) <= 1920 * 1080
+
+
+def test_opencv_limit_error_becomes_decode_failed(monkeypatch):
+    def raise_cv2_error(*args, **kwargs):
+        raise cv2.error("pixels <= CV_IO_MAX_IMAGE_PIXELS")
+
+    monkeypatch.setattr(image_module.cv2, "imdecode", raise_cv2_error)
+    assert _code(make_frame(1)) == "decode_failed"
+
+
 def test_rejects_too_small():
     assert _code(make_frame(1, size=(100, 80))) == "too_small"
 

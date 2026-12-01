@@ -93,10 +93,15 @@ def decode_frame(data: bytes) -> np.ndarray:
         raise InvalidImage("unsupported_format", "Desteklenmeyen görüntü biçimi; yalnızca JPEG ve PNG kabul edilir.")
 
     dimensions = read_dimensions(data)
-    if dimensions is not None:
-        _check_dimensions(*dimensions)
+    if dimensions is None:
+        # Boyutu başlıktan okunamayan dosya hiç çözülmez (sıkıştırma bombası koruması).
+        raise InvalidImage("decode_failed", "Görüntü çözülemedi; dosya bozuk olabilir.")
+    _check_dimensions(*dimensions)
 
-    image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    try:
+        image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:  # ör. OPENCV_IO_MAX_IMAGE_PIXELS sınırı
+        raise InvalidImage("decode_failed", "Görüntü çözülemedi; dosya bozuk olabilir.") from None
     if image is None or image.ndim != 3 or image.shape[2] != 3:
         raise InvalidImage("decode_failed", "Görüntü çözülemedi; dosya bozuk olabilir.")
     height, width = image.shape[:2]
