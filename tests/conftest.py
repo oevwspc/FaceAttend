@@ -7,6 +7,8 @@ Her testten önce tüm tablolar boşaltılır. Tüm veriler sentetiktir.
 
 import os
 
+from cryptography.fernet import Fernet
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -21,6 +23,8 @@ if not make_url(TEST_DATABASE_URL).database.endswith("_test"):
 # Uygulama modülleri içe aktarılmadan önce ayarlanmalı (motor içe aktarılırken oluşturulur).
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["ENVIRONMENT"] = "test"
+# Testlere özel geçici yüz şifreleme anahtarı (gerçek anahtar değildir, hiçbir yerde saklanmaz).
+os.environ.setdefault("FACE_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

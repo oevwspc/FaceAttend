@@ -40,6 +40,8 @@ async def lifespan(app: FastAPI):
     # Şema migration'ları uygulama başlamadan önce `python -m app.database.migrate` ile çalıştırılır.
     if DEV_SECRET_MARKER in settings.jwt_secret_key:
         logger.warning("Geliştirme JWT anahtarı kullanılıyor; üretimde JWT_SECRET_KEY değiştirilmelidir.")
+    if not settings.face_encryption_key:
+        logger.warning("FACE_ENCRYPTION_KEY tanımlı değil; yüz kaydı ve canlı tanıma uçları 503 döndürecek.")
     yield
 
 
