@@ -1,7 +1,8 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import AdminUser, CurrentUser, DbSession, Pagination, forbidden, not_found
 from app.core.config import get_settings
@@ -16,6 +17,9 @@ from app.services.enrollment_service import EnrollmentError
 router = APIRouter(
     prefix="/api/v1/face-enrollments", tags=["Face Enrollment"], responses=error_responses(401, 403)
 )
+
+
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png"}
 
 
 def _error(error: EnrollmentError) -> HTTPException:
@@ -56,19 +60,54 @@ def create_enrollment(student_id: int, body: FaceEnrollmentCreate, admin: AdminU
 @router.post(
     "/students/{student_id}/samples",
     response_model=FaceEnrollmentResponse,
-    responses={**error_responses(404, 409), 422: {"description": "Görüntü veya kalite hatası"},
+    responses={**error_responses(404, 409), 413: {"description": "Görüntü dosyası çok büyük"},
+               415: {"description": "Gövde image/jpeg veya image/png olmalı"},
+               422: {"description": "Görüntü veya kalite hatası"},
                503: {"description": "Yüz tanıma motoru veya şifreleme anahtarı yok"}},
     summary="Yüz örneği ekle (admin)",
     description=(
-        "Tek bir JPEG/PNG fotoğraf yüklenir. Görüntü yalnızca bellekte işlenir ve hiçbir yerde saklanmaz; "
-        "yalnızca şifrelenmiş yüz vektörü kaydedilir. Fotoğrafta tam olarak bir net yüz olmalıdır."
+        "İstek gövdesi doğrudan tek bir JPEG/PNG fotoğraftır (`Content-Type: image/jpeg` veya `image/png`; "
+        "multipart değil). Kimlik doğrulaması gövde okunmadan önce yapılır; gövde en fazla "
+        "`FACE_MAX_FRAME_BYTES` bayt olabilir. Görüntü yalnızca bellekte işlenir, diske veya veritabanına "
+        "yazılmaz; yalnızca şifrelenmiş yüz vektörü kaydedilir. Fotoğrafta tam olarak bir net yüz olmalıdır."
     ),
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+                "image/png": {"schema": {"type": "string", "format": "binary"}},
+            },
+        }
+    },
 )
-def add_sample(student_id: int, admin: AdminUser, db: DbSession, file: Annotated[UploadFile, File()]):
-    enrollment = _enrollment(db, student_id)
-    data = file.file.read(get_settings().face_max_frame_bytes + 1)
+async def add_sample(student_id: int, admin: AdminUser, db: DbSession, request: Request):
+    # Gövde, kimlik doğrulama ve yetki bağımlılıkları çözüldükten SONRA ve yalnızca bellekte okunur
+    # (multipart ayrıştırıcısı büyük dosyaları geçici dosyaya taşıdığı için kullanılmaz).
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Gövde tek bir fotoğraf olmalıdır (Content-Type: image/jpeg veya image/png).",
+        )
+    enrollment = await run_in_threadpool(_enrollment, db, student_id)
+    limit = get_settings().face_max_frame_bytes
+    too_large = HTTPException(
+        status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=f"Görüntü dosyası çok büyük (en fazla {limit} bayt)."
+    )
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > limit:
+        raise too_large
+    buffer = bytearray()
+    async for chunk in request.stream():
+        buffer.extend(chunk)
+        if len(buffer) > limit:
+            buffer.clear()
+            raise too_large
+    data = bytes(buffer)
+    buffer.clear()
     try:
-        return enrollment_service.add_sample(db, enrollment, data, admin)
+        return await run_in_threadpool(enrollment_service.add_sample, db, enrollment, data, admin)
     except EnrollmentError as error:
         raise _error(error) from None
     finally:

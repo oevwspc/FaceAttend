@@ -169,6 +169,8 @@ Daha yavaş makinelerde `FACE_WS_MIN_FRAME_INTERVAL_MS` değerini artırın.
    `{"consent_confirmed": true}` olmalıdır; bu, öğrencinin **açık rızasının** beyanıdır. Rıza zamanı ve kaydeden
    admin saklanır.
 2. **Örnek yükleme:** `POST .../students/{id}/samples` ile fotoğraflar tek tek yüklenir (en az 3, en fazla 10).
+   İstek gövdesi doğrudan fotoğrafın kendisidir: `Content-Type: image/jpeg` veya `image/png` (multipart değil),
+   en fazla 2 MB. Gövde yalnızca bellekte, kimlik doğrulamasından sonra okunur.
    Her fotoğraf için şu koşullar aranır:
    - tam olarak bir yüz,
    - algılama puanı ≥ 0.9,

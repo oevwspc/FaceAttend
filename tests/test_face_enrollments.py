@@ -10,6 +10,7 @@ from app.face.engine import FaceAnalysis
 from app.models import AuditLog, FaceEnrollment, Student
 from tests.face_fakes import make_frame, unit_vector, vector_with_similarity
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 BASE = unit_vector(0)
 GOOD_BOX = (60, 40, 150, 150)
 URL = "/api/v1/face-enrollments/students/{}"
@@ -37,8 +38,13 @@ def scripted(fake_engine):
 
 
 def upload(client, headers, student_id, token, flat=False):
-    files = {"file": ("ornek.png", make_frame(token, flat=flat), "image/png")}
-    return client.post(URL.format(student_id) + "/samples", files=files, headers=headers)
+    return post_raw(client, headers, student_id, make_frame(token, flat=flat))
+
+
+def post_raw(client, headers, student_id, body, content_type="image/png"):
+    return client.post(
+        URL.format(student_id) + "/samples", content=body, headers={**headers, "Content-Type": content_type}
+    )
 
 
 def create(client, headers, student_id):
@@ -125,8 +131,7 @@ def test_inconsistent_sample_rejected(client, admin_headers, student, scripted):
 
 def test_invalid_image_rejected(client, admin_headers, student, scripted):
     create(client, admin_headers, student.id)
-    files = {"file": ("x.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 50, "image/png")}
-    response = client.post(URL.format(student.id) + "/samples", files=files, headers=admin_headers)
+    response = post_raw(client, admin_headers, student.id, PNG_SIGNATURE + b"\x00" * 50)
     assert response.status_code == 422
 
 
@@ -223,3 +228,42 @@ def test_no_image_written_to_disk(client, admin_headers, student, scripted, tmp_
     create(client, admin_headers, student.id)
     assert upload(client, admin_headers, student.id, 1).status_code == 200
     assert list(tmp_path.rglob("*")) == []
+
+
+@pytest.fixture
+def no_spooling(monkeypatch):
+    """İnceleme bulgusu C1: multipart yüklemeler 1 MB'tan sonra geçici dosyaya yazılıyordu."""
+    import tempfile
+
+    def fail(*args, **kwargs):
+        raise AssertionError("yükleme diske taşındı (SpooledTemporaryFile.rollover)")
+
+    monkeypatch.setattr(tempfile.SpooledTemporaryFile, "rollover", fail)
+
+
+@pytest.mark.security
+def test_large_valid_upload_is_never_spooled_to_disk(client, admin_headers, student, scripted, no_spooling):
+    create(client, admin_headers, student.id)
+    body = make_frame(1, size=(900, 560))
+    assert 1_048_576 < len(body) < 2_097_152
+    assert post_raw(client, admin_headers, student.id, body).status_code == 200
+
+
+@pytest.mark.security
+def test_unauthenticated_upload_rejected(client, student, no_spooling):
+    response = post_raw(client, {}, student.id, PNG_SIGNATURE + bytes(5_000_000))
+    assert response.status_code == 401
+
+
+@pytest.mark.security
+def test_oversized_upload_rejected_413(client, admin_headers, student, scripted, no_spooling):
+    create(client, admin_headers, student.id)
+    assert post_raw(client, admin_headers, student.id, PNG_SIGNATURE + bytes(3_000_000)).status_code == 413
+
+
+@pytest.mark.security
+def test_multipart_or_other_content_type_rejected_415(client, admin_headers, student, scripted, no_spooling):
+    create(client, admin_headers, student.id)
+    files = {"file": ("a.png", make_frame(1), "image/png")}
+    assert client.post(URL.format(student.id) + "/samples", files=files, headers=admin_headers).status_code == 415
+    assert post_raw(client, admin_headers, student.id, make_frame(1), "text/plain").status_code == 415
