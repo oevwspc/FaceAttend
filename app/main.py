@@ -12,6 +12,7 @@ from app.api.routes.classrooms import router as classroom_router
 from app.api.routes.courses import router as course_router
 from app.api.routes.dashboard import router as dashboard_router
 from app.api.routes.face_enrollments import router as face_enrollment_router
+from app.api.routes.recognition_ws import router as recognition_ws_router
 from app.api.routes.reports import router as report_router
 from app.api.routes.students import router as student_router
 from app.api.routes.teachers import router as teacher_router
@@ -101,3 +102,4 @@ app.include_router(report_router)
 app.include_router(dashboard_router)
 app.include_router(face_enrollment_router)
 app.include_router(candidate_router)
+app.include_router(recognition_ws_router)
