@@ -1,0 +1,210 @@
+"""Tanıma sonuçlarını yoklamaya ve inceleme kuyruğuna uygulama.
+
+Yoklama yalnızca `attendance_service.record_attendance()` ile yazılır. Kimliği belirsiz yüzler için
+hiçbir şey saklanmaz. Görüntü ve yüz vektörleri loglanmaz.
+"""
+
+import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.face import crypto
+from app.face.crypto import UndecryptableRepresentation
+from app.face.engine import FaceAnalysis
+from app.face.matcher import Decision, Gallery, Match
+from app.models.attendance import AttendanceRecord, AttendanceSession
+from app.models.course import CourseEnrollment
+from app.models.enums import (
+    AttendanceSessionStatus,
+    AttendanceStatus,
+    CandidateStatus,
+    FaceEnrollmentStatus,
+    RecognitionMethod,
+)
+from app.models.face_enrollment import FaceEnrollment
+from app.models.recognition_candidate import RecognitionCandidate
+from app.models.student import Student
+from app.models.user import User
+from app.services import attendance_service
+from app.services.attendance_service import AttendanceError
+
+logger = logging.getLogger("faceattend.recognition")
+
+RECOGNIZED = "recognized_and_recorded"
+PENDING_REVIEW = "pending_review"
+UNKNOWN_FACE = "unknown_face"
+DUPLICATE = "duplicate_attendance"
+RESULT_TYPES = {RECOGNIZED, PENDING_REVIEW, UNKNOWN_FACE, DUPLICATE}
+
+
+class SessionClosed(Exception):
+    """Oturum yoklamaya açık değil."""
+
+
+@dataclass
+class FaceOutcome:
+    result: str
+    box: tuple[int, int, int, int]
+    detection_score: float
+    student: Student | None = None
+    similarity: float | None = None
+    attendance_status: AttendanceStatus | None = None
+    record_id: int | None = None
+    candidate_id: int | None = None
+
+    def to_message(self) -> dict:
+        message: dict = {
+            "result": self.result,
+            "box": list(self.box),
+            "detection_score": round(self.detection_score, 4),
+        }
+        if self.result == UNKNOWN_FACE or self.student is None:
+            return message  # belirsiz yüz için kimlik ve puan dönülmez
+        message["student"] = {
+            "id": self.student.id,
+            "student_number": self.student.student_number,
+            "full_name": self.student.full_name,
+        }
+        if self.similarity is not None:
+            message["similarity"] = round(self.similarity, 4)
+        if self.attendance_status is not None:
+            message["attendance_status"] = str(self.attendance_status)
+        if self.record_id is not None:
+            message["record_id"] = self.record_id
+        if self.candidate_id is not None:
+            message["candidate_id"] = self.candidate_id
+        return message
+
+
+def load_gallery(db: Session, course_id: int) -> Gallery:
+    """Derse kayıtlı ve yüz kaydı aktif öğrencilerin vektörleri. Çözülemeyen kayıtlar atlanır."""
+    cipher = crypto.get_cipher()
+    rows = db.execute(
+        select(FaceEnrollment.student_id, FaceEnrollment.encrypted_face_representation)
+        .join(CourseEnrollment, CourseEnrollment.student_id == FaceEnrollment.student_id)
+        .where(
+            CourseEnrollment.course_id == course_id,
+            FaceEnrollment.enrollment_status == FaceEnrollmentStatus.ACTIVE,
+            FaceEnrollment.encrypted_face_representation.is_not(None),
+        )
+    ).all()
+    samples = {}
+    for student_id, blob in rows:
+        try:
+            samples[student_id] = cipher.decrypt(blob)
+        except UndecryptableRepresentation:
+            logger.warning("Yüz kaydı çözülemedi, tanımada kullanılmıyor: student_id=%s", student_id)
+    return Gallery.from_samples(samples)
+
+
+def _eligible(db: Session, session: AttendanceSession, student_id: int) -> bool:
+    """Galeri yüklendikten sonra değişmiş olabilir: kayıt hâlâ aktif ve öğrenci hâlâ derste mi?"""
+    active = db.scalar(
+        select(FaceEnrollment.id).where(
+            FaceEnrollment.student_id == student_id,
+            FaceEnrollment.enrollment_status == FaceEnrollmentStatus.ACTIVE,
+        )
+    )
+    return active is not None and attendance_service.is_enrolled(db, student_id, session.course_id)
+
+
+def _find_record(db: Session, session_id: int, student_id: int) -> AttendanceRecord | None:
+    return db.scalar(
+        select(AttendanceRecord).where(
+            AttendanceRecord.attendance_session_id == session_id, AttendanceRecord.student_id == student_id
+        )
+    )
+
+
+def supersede_pending(db: Session, session_id: int, student_id: int, record_id: int) -> None:
+    db.execute(
+        update(RecognitionCandidate)
+        .where(
+            RecognitionCandidate.attendance_session_id == session_id,
+            RecognitionCandidate.student_id == student_id,
+            RecognitionCandidate.status == CandidateStatus.PENDING,
+        )
+        .values(status=CandidateStatus.SUPERSEDED, attendance_record_id=record_id, decided_at=datetime.now(UTC))
+    )
+
+
+def _upsert_pending(db: Session, session_id: int, student_id: int, similarity: float) -> int:
+    table = RecognitionCandidate.__table__
+    statement = insert(table).values(
+        attendance_session_id=session_id,
+        student_id=student_id,
+        similarity=similarity,
+        status=CandidateStatus.PENDING.value,
+        seen_count=1,
+    )
+    statement = statement.on_conflict_do_update(
+        index_elements=[table.c.attendance_session_id, table.c.student_id],
+        index_where=table.c.status == CandidateStatus.PENDING.value,
+        set_={
+            "similarity": func.greatest(table.c.similarity, statement.excluded.similarity),
+            "last_seen_at": func.now(),
+            "seen_count": table.c.seen_count + 1,
+        },
+    ).returning(table.c.id)
+    return db.execute(statement).scalar_one()
+
+
+def _duplicate(face: FaceAnalysis, student: Student, similarity: float, record: AttendanceRecord) -> FaceOutcome:
+    return FaceOutcome(
+        DUPLICATE, face.box, face.score, student, similarity, record.attendance_status, record_id=record.id
+    )
+
+
+def _apply_one(db: Session, session: AttendanceSession, actor: User, face: FaceAnalysis, match: Match) -> FaceOutcome:
+    unknown = FaceOutcome(UNKNOWN_FACE, face.box, face.score)
+    if match.decision == Decision.UNKNOWN or match.student_id is None or match.similarity is None:
+        return unknown
+    student_id, similarity = match.student_id, match.similarity
+    if not _eligible(db, session, student_id):
+        return unknown
+    student = db.get(Student, student_id)
+
+    if match.decision == Decision.RECORD:
+        try:
+            result = attendance_service.record_attendance(
+                db, session, student_id, attendance_service.arrival_status(session), RecognitionMethod.FACE, actor,
+                confidence=similarity, commit=False,
+            )
+        except AttendanceError as error:
+            if error.code == "conflict":
+                raise SessionClosed from None
+            return unknown
+        if not result.created:
+            return _duplicate(face, student, similarity, result.record)
+        supersede_pending(db, session.id, student_id, result.record.id)
+        return FaceOutcome(
+            RECOGNIZED, face.box, face.score, student, similarity, result.record.attendance_status,
+            record_id=result.record.id,
+        )
+
+    existing = _find_record(db, session.id, student_id)
+    if existing is not None:
+        return _duplicate(face, student, similarity, existing)
+    candidate_id = _upsert_pending(db, session.id, student_id, similarity)
+    return FaceOutcome(PENDING_REVIEW, face.box, face.score, student, similarity, candidate_id=candidate_id)
+
+
+def apply_matches(
+    db: Session, session_id: int, actor_id: int, faces: list[FaceAnalysis], matches: list[Match]
+) -> list[FaceOutcome]:
+    """Bir karedeki tüm yüzlerin kararlarını tek işlemde uygular."""
+    session = db.get(AttendanceSession, session_id)
+    if session is None or session.status != AttendanceSessionStatus.ACTIVE:
+        raise SessionClosed
+    actor = db.get(User, actor_id)
+    try:
+        outcomes = [_apply_one(db, session, actor, face, match) for face, match in zip(faces, matches, strict=True)]
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    return outcomes
