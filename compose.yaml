@@ -8,6 +8,8 @@ services:
       - "8000:8000"
     volumes:
       - ./app:/app/app
+      # Yüz tanıma modelleri (scripts/download_models.py ile indirilir), salt okunur
+      - ./models:/app/models:ro
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-faceattend}:${POSTGRES_PASSWORD:-devpassword}@db:5432/${POSTGRES_DB:-faceattend}
       ENVIRONMENT: ${ENVIRONMENT:-development}
