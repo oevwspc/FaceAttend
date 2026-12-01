@@ -189,6 +189,17 @@ def _apply_one(db: Session, session: AttendanceSession, actor: User, face: FaceA
     existing = _find_record(db, session.id, student_id)
     if existing is not None:
         return _duplicate(face, student, similarity, existing)
+    rejected = db.scalar(
+        select(RecognitionCandidate.id).where(
+            RecognitionCandidate.attendance_session_id == session.id,
+            RecognitionCandidate.student_id == student_id,
+            RecognitionCandidate.status == CandidateStatus.REJECTED,
+        )
+    )
+    if rejected is not None:
+        # Öğretmen bu oturumda bu eşleşmeyi reddetti: sınır puanlı eşleşme yeniden aday açmaz
+        # (yüksek puanlı eşleşme ise yine kayıt yazar).
+        return unknown
     candidate_id = _upsert_pending(db, session.id, student_id, similarity)
     return FaceOutcome(PENDING_REVIEW, face.box, face.score, student, similarity, candidate_id=candidate_id)
 

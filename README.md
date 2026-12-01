@@ -206,6 +206,8 @@ Aynı öğrenciye ikinci kayıt açılmaz (`duplicate_attendance`). Tanıma yaln
 
 Kurallar:
 - Bir aday yalnızca bir kez karara bağlanabilir.
+- Reddedilen öğrenci için aynı oturumda sınır puanlı eşleşmeler yeniden aday açmaz (`unknown_face` döner).
+  Yüksek puanlı eşleşme ise yine yoklama yazar.
 - Öğrencinin kaydı zaten varsa aday `superseded` olur.
 - Bekleyen aday varken `POST .../sessions/{id}/end` isteği **409** döner. `?force=true` ile bitirilirse adaylar
   `expired` olur ve bu öğrenciler `absent` sayılır.

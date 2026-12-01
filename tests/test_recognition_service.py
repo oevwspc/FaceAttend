@@ -218,3 +218,25 @@ def test_outcome_to_message_shapes():
     assert recognition_service.RESULT_TYPES == {
         "recognized_and_recorded", "pending_review", "unknown_face", "duplicate_attendance",
     }
+
+
+def test_rejected_candidate_is_not_reopened_by_borderline(db, ctx):
+    """İnceleme bulgusu I2: öğretmen reddettikten sonra kamera aynı öğrenci için yeni aday açmamalı."""
+    from app.models import User
+
+    sid = ctx["ids"][1]
+    [first] = apply_matches(db, ctx["session"].id, ctx["actor"], [face(1)], [review(sid)])
+    recognition_service.reject_candidate(db, first.candidate_id, db.get(User, ctx["actor"]))
+    [again] = apply_matches(db, ctx["session"].id, ctx["actor"], [face(1)], [review(sid, 0.45)])
+    assert again.result == "unknown_face"
+    assert count(db, RecognitionCandidate) == 1
+
+
+def test_high_match_still_records_after_rejection(db, ctx):
+    from app.models import User
+
+    sid = ctx["ids"][1]
+    [first] = apply_matches(db, ctx["session"].id, ctx["actor"], [face(1)], [review(sid)])
+    recognition_service.reject_candidate(db, first.candidate_id, db.get(User, ctx["actor"]))
+    [high] = apply_matches(db, ctx["session"].id, ctx["actor"], [face(1)], [rec(sid)])
+    assert high.result == "recognized_and_recorded"
