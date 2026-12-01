@@ -37,6 +37,9 @@ class SessionResponse(BaseModel):
 
 class SessionEndResponse(SessionResponse):
     marked_absent: int = Field(description="Oturum kapanırken otomatik 'absent' işaretlenen öğrenci sayısı")
+    expired_candidates: int = Field(
+        default=0, description="force=true ile bitirilirken karara bağlanmadan düşen yüz tanıma adayı sayısı"
+    )
 
 
 class RecordCreate(BaseModel):

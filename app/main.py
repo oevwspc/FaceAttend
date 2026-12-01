@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from app.api.routes.attendance import router as attendance_router
 from app.api.routes.authentication import router as auth_router
+from app.api.routes.candidates import router as candidate_router
 from app.api.routes.classrooms import router as classroom_router
 from app.api.routes.courses import router as course_router
 from app.api.routes.dashboard import router as dashboard_router
@@ -38,6 +39,10 @@ TAGS = [
         "name": "Face Enrollment",
         "description": "Rızaya dayalı yüz kaydı — yalnızca admin. Görüntüler saklanmaz; yüz vektörleri şifrelidir "
         "ve hiçbir cevapta yer almaz.",
+    },
+    {
+        "name": "Recognition Review",
+        "description": "Sınır puanlı yüz eşleşmeleri: öğretmen onayı/reddi. Benzerlik puanı olasılık değildir.",
     },
 ]
 
@@ -95,3 +100,4 @@ app.include_router(attendance_router)
 app.include_router(report_router)
 app.include_router(dashboard_router)
 app.include_router(face_enrollment_router)
+app.include_router(candidate_router)

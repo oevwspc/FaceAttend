@@ -23,7 +23,7 @@ from app.schemas.attendance import (
     SessionResponse,
 )
 from app.schemas.common import error_responses
-from app.services import access, attendance_service, audit_service, queries
+from app.services import access, attendance_service, audit_service, queries, recognition_service
 from app.services.session_view import build_session_responses
 from app.services.attendance_service import AttendanceError
 
@@ -164,17 +164,26 @@ def start_session(session_id: int, user: CurrentUser, db: DbSession):
     summary="Oturumu bitir",
     description=(
         "Oturumu kapatır. `mark_absent=true` (varsayılan) ise kaydı olmayan kayıtlı öğrenciler "
-        "`absent` / `system` olarak işaretlenir. Bu kayıtlar sonradan düzeltilebilir."
+        "`absent` / `system` olarak işaretlenir. Bu kayıtlar sonradan düzeltilebilir.\n\n"
+        "Öğretmen onayı bekleyen yüz tanıma adayı varsa istek **409** ile reddedilir. Önce adayları "
+        "onaylayın/reddedin veya `force=true` ile bitirin: bu durumda bekleyen adaylar düşer (`expired`)."
     ),
 )
-def end_session(session_id: int, user: CurrentUser, db: DbSession, mark_absent: bool = True):
+def end_session(session_id: int, user: CurrentUser, db: DbSession, mark_absent: bool = True, force: bool = False):
     session = _get_session(db, user, session_id, manage=True)
+    pending = recognition_service.count_pending(db, session.id)
+    if pending and not force:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{pending} aday onay bekliyor; önce onaylayın/reddedin veya force=true ile bitirin.",
+        )
     try:
         marked = attendance_service.end_session(db, session, user, mark_absent=mark_absent)
     except AttendanceError as error:
         raise _http_error(error) from None
+    expired = recognition_service.expire_pending(db, session.id) if pending else 0
     base = build_session_responses(db, [session])[0]
-    return SessionEndResponse(**base.model_dump(), marked_absent=marked)
+    return SessionEndResponse(**base.model_dump(), marked_absent=marked, expired_candidates=expired)
 
 
 @router.delete(

@@ -29,7 +29,7 @@ from app.models.face_enrollment import FaceEnrollment
 from app.models.recognition_candidate import RecognitionCandidate
 from app.models.student import Student
 from app.models.user import User
-from app.services import attendance_service
+from app.services import attendance_service, audit_service
 from app.services.attendance_service import AttendanceError
 
 logger = logging.getLogger("faceattend.recognition")
@@ -208,3 +208,108 @@ def apply_matches(
         db.rollback()
         raise
     return outcomes
+
+
+# --- İnceleme adayları: onay / ret / süresi dolma ---------------------------------
+
+
+class CandidateError(Exception):
+    def __init__(self, message: str, status_code: int):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def _lock_candidate(db: Session, candidate_id: int) -> RecognitionCandidate:
+    candidate = db.scalar(
+        select(RecognitionCandidate)
+        .where(RecognitionCandidate.id == candidate_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if candidate is None:
+        raise CandidateError("Aday bulunamadı.", 404)
+    if candidate.status != CandidateStatus.PENDING:
+        raise CandidateError("Bu aday zaten karara bağlanmış.", 409)
+    return candidate
+
+
+def approve_candidate(db: Session, candidate_id: int, user: User) -> RecognitionCandidate:
+    """Adayı onaylar ve yoklamayı yazar; aday güncellemesi ile yoklama kaydı tek işlemde kalıcı olur."""
+    try:
+        candidate = _lock_candidate(db, candidate_id)
+        session = candidate.session
+        if session.status != AttendanceSessionStatus.ACTIVE:
+            raise CandidateError("Oturum yoklamaya açık değil; aday onaylanamaz.", 409)
+        enrollment_active = db.scalar(
+            select(FaceEnrollment.id).where(
+                FaceEnrollment.student_id == candidate.student_id,
+                FaceEnrollment.enrollment_status == FaceEnrollmentStatus.ACTIVE,
+            )
+        )
+        if enrollment_active is None:
+            raise CandidateError("Öğrencinin yüz kaydı aktif değil; aday onaylanamaz.", 409)
+        if not attendance_service.is_enrolled(db, candidate.student_id, session.course_id):
+            raise CandidateError("Öğrenci bu derse kayıtlı değil.", 409)
+        try:
+            result = attendance_service.record_attendance(
+                db, session, candidate.student_id,
+                attendance_service.arrival_status(session, at=candidate.detected_at),
+                RecognitionMethod.FACE, user,
+                confidence=candidate.similarity, commit=False, reviewed_by=user.id,
+            )
+        except AttendanceError as error:
+            raise CandidateError(error.message, 409) from None
+        candidate.status = CandidateStatus.APPROVED if result.created else CandidateStatus.SUPERSEDED
+        candidate.attendance_record_id = result.record.id
+        candidate.decided_by = user.id
+        candidate.decided_at = datetime.now(UTC)
+        audit_service.record(
+            db, user, "approved", "recognition_candidate", candidate.id,
+            f"Yüz tanıma adayı onaylandı ({candidate.status.value})",
+        )
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    db.refresh(candidate)
+    return candidate
+
+
+def reject_candidate(db: Session, candidate_id: int, user: User) -> RecognitionCandidate:
+    try:
+        candidate = _lock_candidate(db, candidate_id)
+        candidate.status = CandidateStatus.REJECTED
+        candidate.decided_by = user.id
+        candidate.decided_at = datetime.now(UTC)
+        audit_service.record(db, user, "rejected", "recognition_candidate", candidate.id, "Yüz tanıma adayı reddedildi")
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    db.refresh(candidate)
+    return candidate
+
+
+def count_pending(db: Session, session_id: int) -> int:
+    return db.scalar(
+        select(func.count())
+        .select_from(RecognitionCandidate)
+        .where(
+            RecognitionCandidate.attendance_session_id == session_id,
+            RecognitionCandidate.status == CandidateStatus.PENDING,
+        )
+    )
+
+
+def expire_pending(db: Session, session_id: int) -> int:
+    result = db.execute(
+        update(RecognitionCandidate)
+        .where(
+            RecognitionCandidate.attendance_session_id == session_id,
+            RecognitionCandidate.status == CandidateStatus.PENDING,
+        )
+        .values(status=CandidateStatus.EXPIRED, decided_at=datetime.now(UTC))
+    )
+    db.commit()
+    return result.rowcount
