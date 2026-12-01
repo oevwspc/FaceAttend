@@ -1,0 +1,34 @@
+# Docker derleme bağlamına yalnızca imaj için gerekenler girer.
+# Gizli yapılandırma, git geçmişi, sanal ortam, kişisel/biyometrik veri ve modeller imaja ve bağlama girmez
+# (modeller çalışma anında ./models klasöründen salt okunur bağlanır).
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.superpowers
+.vscode
+.idea
+models
+uploads
+face_data
+test_faces
+tests
+docs
+scripts
+*.dump
+*.sql
+*.backup
+*.log
+*.jpg
+*.jpeg
+*.png
+*.mp4
+node_modules

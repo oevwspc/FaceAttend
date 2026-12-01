@@ -8,7 +8,8 @@ Yedek dosyalarını proje klasörünün ve paylaşılan klasörlerin dışında,
 Veritabanı Docker'daki `faceattend-db` konteynerinde çalışır. PostgreSQL'in özel biçimiyle (`-Fc`) yedek alın:
 
 ```powershell
-$hedef = "C:\Users\User\Desktop\Claude Code\FaceAttendBackups"
+# Proje klasörünün DIŞINDA, erişimi kısıtlı bir klasör seçin:
+$hedef = "D:\Yedekler\FaceAttend"
 New-Item -ItemType Directory -Force $hedef | Out-Null
 $dosya = Join-Path $hedef ("faceattend-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".dump")
 docker exec faceattend-db pg_dump -U faceattend -Fc faceattend -f /tmp/faceattend.dump
@@ -27,6 +28,22 @@ docker exec faceattend-db rm /tmp/check.dump
 
 > Yedek dosyası konteyner içinde oluşturulup `docker cp` ile dışarı alınır. Bu, ikili dosyanın Windows kabuğundaki
 > yönlendirme (`>`) sırasında bozulmasını önler.
+
+## Veritabanı parolasını değiştirme
+
+`POSTGRES_PASSWORD` yalnızca veritabanı birimi **ilk** oluşturulurken kullanılır; sonradan `.env` dosyasında
+değiştirmek mevcut veritabanının parolasını değiştirmez. Parolayı değiştirmek için:
+
+1. Önce veritabanında değiştirin. Komut yeni parolayı iki kez sorar; parola komut satırına ve kabuk geçmişine
+   yazılmaz:
+
+   ```powershell
+   docker exec -it faceattend-db psql -U faceattend -d faceattend -c "\password faceattend"
+   ```
+
+2. Sonra `.env` dosyasında `POSTGRES_PASSWORD` ve `DATABASE_URL` değerlerini aynı parolayla güncelleyin ve
+   `docker compose up -d` çalıştırın.
+3. Testleri çalıştırıyorsanız `TEST_DATABASE_URL` ortam değişkenini de yeni parolayla ayarlayın.
 
 ## Geri yükleme
 
@@ -54,6 +71,6 @@ API yeniden açıldığında eksik migration'lar varsa otomatik uygulanır. Sağ
 
 ## Proje kopyaları
 
-Faz sonu kopyaları (`Desktop\Claude Code\FaceAttendCopyPhase<N>`) kaynak kodu ve git geçmişini içerir. Faz 4'ten
+Faz sonu proje kopyaları (ör. `FaceAttendCopyPhase<N>`) kaynak kodu ve git geçmişini içerir. Faz 4'ten
 itibaren kopyalara `.env` dosyası (parolalar ve anahtarlar) **dahil edilmez**. Kopyadan çalıştırmak için
 `.env.example` dosyasını `.env` olarak kopyalayıp değerleri yeniden girin.

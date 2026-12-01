@@ -1,17 +1,67 @@
-﻿.venv/
+﻿# --- Gizli yapılandırma: asla commit etmeyin ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+docker-compose.override.yml
+compose.override.yaml
+
+# --- Python / araç çıktıları ---
+.venv/
+venv/
 __pycache__/
 *.py[cod]
-.env
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# --- Editör / işletim sistemi ---
 .vscode/
 .idea/
+.DS_Store
+Thumbs.db
+
+# --- Kişisel ve biyometrik veri: depoya girmez ---
 uploads/
 face_data/
+test_faces/
 *.jpg
 *.jpeg
 *.png
+*.bmp
+*.webp
 *.mp4
+*.avi
+*.npy
+*.npz
+*.pkl
 
-# Yüz tanıma model dosyaları (scripts/download_models.py ile indirilir)
+# --- Veritabanı yedekleri ve loglar ---
+*.dump
+*.sql
+*.sql.gz
+*.backup
+*.bak
+*.sqlite
+*.sqlite3
+*.db
+*.log
+logs/
+
+# --- Yüz tanıma model dosyaları (scripts/download_models.py ile indirilir) ---
 models/*.onnx
+
+# --- Geliştirme süreci çalışma klasörleri ---
 .superpowers/
+
+# --- İleride eklenecek web arayüzü (Faz 5) ---
+node_modules/

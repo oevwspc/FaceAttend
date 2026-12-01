@@ -13,7 +13,7 @@ def test_login_with_username_and_email(client, db):
     assert by_username.status_code == 200
     assert by_email.status_code == 200
     body = by_username.json()
-    assert body["token_type"] == "bearer"
+    assert body["token_type"] == "bearer"  # noqa: S105 (OAuth2 token türü adı)
     assert body["user"]["role"] == "admin"
     assert "hashed_password" not in body["user"]
 

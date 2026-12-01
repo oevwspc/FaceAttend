@@ -1,34 +1,122 @@
 # FaceAttend
 
-Yüz tanıma destekli yoklama yönetim sistemi (bitirme projesi).
+Yüz tanıma destekli yoklama yönetim sistemi. Bir üniversite bitirme projesidir.
 
-> Proje geliştirme aşamasındadır. Backend temeli (kimlik doğrulama, roller, öğrenci/öğretmen/ders/derslik
-> yönetimi), yoklama sistemi (oturumlar, kayıtlar, düzeltme geçmişi, raporlar, CSV) ve yüz tanıma backend'i
-> (rızaya dayalı yüz kaydı, WebSocket ile canlı tanıma, öğretmen onaylı inceleme) tamamdır.
-> Web arayüzü (tarayıcı kamerası dahil) sonraki fazda eklenecektir.
+> **Durum:** Geliştirme aşamasında.
+> - **Tamamlananlar (backend):**
+>   - kimlik doğrulama ve roller
+>   - öğrenci, öğretmen, ders ve derslik yönetimi
+>   - yoklama sistemi: oturumlar, kayıtlar, düzeltme geçmişi, raporlar, CSV
+>   - yüz tanıma: rızaya dayalı yüz kaydı, WebSocket ile canlı tanıma, öğretmen onaylı inceleme
+> - **Henüz yok:** web arayüzü (React, tarayıcı kamerası). Bu depoda henüz ön yüz kodu bulunmuyor.
+> - **Doğrulanmadı:** gerçek bir yüzle uçtan uca tanıma (bkz. [Sınırlılıklar](#sınırlılıklar)).
+
+## Özellikler
+
+- **Kimlik doğrulama:** JWT ile giriş ve sunucu tarafında iptal edilebilen oturumlar. Roller: admin, öğretmen,
+  öğrenci.
+- **Yönetim:** Öğrenci, öğretmen, ders ve derslik yönetimi; ders programı ve derse öğrenci kaydı.
+- **Yoklama:**
+  - oturum yaşam döngüsü: planned → active → ended
+  - tekrar kaydın önlenmesi
+  - 15 dakikadan sonra gelen öğrencinin geç sayılması
+  - düzeltme geçmişi
+- **Raporlar:** katılım oranları, Excel uyumlu CSV dışa aktarma ve pano.
+- **Yüz tanıma:**
+  - YuNet ile yüz algılama, SFace ile yüz tanıma
+  - açık rızaya dayalı kayıt
+  - Fernet ile şifrelenmiş yüz vektörleri
+  - WebSocket üzerinden canlı tanıma
+  - üç seviyeli karar: otomatik kayıt / öğretmen onayı / bilinmiyor
+- **Gizlilik:** Kamera kareleri ve fotoğraflar yalnızca bellekte işlenir; diske, veritabanına veya loga yazılmaz.
+
+## Teknolojiler
+
+| Katman | Teknoloji |
+|---|---|
+| API | Python 3.12, FastAPI, Pydantic, Uvicorn |
+| Veritabanı | PostgreSQL 16, SQLAlchemy 2, Alembic |
+| Yüz tanıma | OpenCV 4.14, YuNet (`face_detection_yunet_2023mar`), SFace (`face_recognition_sface_2021dec`) |
+| Güvenlik | Argon2 (parola), PyJWT, cryptography (Fernet) |
+| Çalıştırma | Docker Compose |
+| Test | pytest (gerçek PostgreSQL test veritabanıyla), ruff, pip-audit |
+
+## Mimari
+
+```
+app/
+  api/routes/      HTTP ve WebSocket uçları (yetki denetimi burada)
+  services/        iş kuralları (yoklama, yüz kaydı, tanıma kararları, raporlar)
+  face/            görüntü çözme, YuNet/SFace motoru, eşleştirme, şifreleme (rotalardan bağımsız)
+  models/          SQLAlchemy modelleri
+  schemas/         Pydantic istek/cevap şemaları
+  database/        bağlantı ve Alembic migration'ları
+scripts/           model indirme, WebSocket test istemcisi, eşik değerlendirme
+tests/             pytest testleri (sahte yüz motoru + gerçek model testleri)
+```
+
+- **Yoklama yazımı:** Yoklama yalnızca `attendance_service.record_attendance()` ile yazılır. Manuel kayıt, yüz
+  tanıma ve öğretmen onayı aynı yolu kullanır; böylece kurallar tek yerde denetlenir.
+- **Yüz motoru:** Süreç başına bir kez yüklenir. Eşzamanlı çıkarım, yapılandırılabilir boyutta bir model havuzuyla
+  sınırlıdır.
 
 ## Hızlı başlangıç (Windows + Docker Desktop)
 
-```powershell
-Copy-Item .env.example .env
-```
+1. Ortam dosyasını oluşturun:
 
-`.env` dosyasında en azından `JWT_SECRET_KEY` (rastgele, en az 32 karakter), `FIRST_ADMIN_PASSWORD` ve
-`FACE_ENCRYPTION_KEY` değerlerini doldurun (bkz. [Yüz tanıma](#yüz-tanıma)). Yüz tanıma modellerini bir kez indirin:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
 
-```powershell
-.venv\Scripts\python.exe scripts\download_models.py
-```
+2. `.env` içindeki **zorunlu** değerleri doldurun. Her biri için ayrı, rastgele bir değer üretin:
 
-Sonra:
+   | Değişken | Nasıl üretilir |
+   |---|---|
+   | `POSTGRES_PASSWORD` | `python -c "import secrets; print(secrets.token_urlsafe(24))"` (aynı değeri `DATABASE_URL` içindeki `<parola>` yerine de yazın) |
+   | `JWT_SECRET_KEY` | `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+   | `FIRST_ADMIN_PASSWORD` | güçlü bir parola (ilk girişten sonra değiştirin) |
+   | `FACE_ENCRYPTION_KEY` | `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
 
-```powershell
-docker compose up -d --build
-```
+   `POSTGRES_PASSWORD` veya `JWT_SECRET_KEY` boşsa `docker compose` başlamaz. Değerleri hiçbir yere commit etmeyin.
 
-- API: http://localhost:8000
-- Swagger dokümantasyonu: http://localhost:8000/docs — sağ üstteki **Authorize** ile `admin` ve
-  `FIRST_ADMIN_PASSWORD` parolasıyla giriş yapın.
+3. Sanal ortamı kurun ve yüz tanıma modellerini bir kez indirin:
+
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+   .venv\Scripts\python.exe scripts\download_models.py
+   ```
+
+4. Başlatın:
+
+   ```powershell
+   docker compose up -d --build
+   ```
+
+- API: http://localhost:8000. Compose, API'yi yalnızca bu bilgisayardan erişilebilir şekilde açar.
+- Swagger (etkileşimli API belgesi): http://localhost:8000/docs. Sağ üstteki **Authorize** düğmesine `admin`
+  kullanıcı adını ve `FIRST_ADMIN_PASSWORD` parolasını girerek giriş yapın. OpenAPI şeması
+  `http://localhost:8000/openapi.json` adresinde.
+- WebSocket protokolü: [docs/websocket-protocol.md](docs/websocket-protocol.md).
+
+> `compose.yaml` bir **geliştirme** yapılandırmasıdır (kod klasörü bağlanır, `--reload`). Üretim için bkz.
+> [Üretime alma notları](#üretime-alma-notları).
+
+## Ortam değişkenleri
+
+| Değişken | Zorunlu | Açıklama |
+|---|---|---|
+| `ENVIRONMENT` | hayır | `development` / `test` / `production`. `production`'da şunlar reddedilir: geliştirme JWT anahtarı, `devpassword` veritabanı parolası, eksik yüz şifreleme anahtarı. |
+| `POSTGRES_DB`, `POSTGRES_USER` | hayır | veritabanı adı ve kullanıcısı (varsayılan `faceattend`) |
+| `POSTGRES_PASSWORD` | **evet** | veritabanı parolası |
+| `DATABASE_URL` | Docker dışında | API'yi Docker dışında çalıştırırken veritabanı adresi |
+| `JWT_SECRET_KEY` | **evet** | JWT imzalama anahtarı (≥ 32 karakter) |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | hayır | oturum süresi (varsayılan 480) |
+| `TIMEZONE`, `LATE_AFTER_MINUTES` | hayır | rapor saat dilimi, geç kalma eşiği (dakika) |
+| `FIRST_ADMIN_USERNAME`, `FIRST_ADMIN_EMAIL`, `FIRST_ADMIN_PASSWORD` | ilk kurulumda | hiç admin yoksa ilk yönetici bu bilgilerle oluşturulur; parola boşsa oluşturulmaz |
+| `FACE_ENCRYPTION_KEY` | yüz tanıma için | yüz vektörlerini şifreleyen Fernet anahtarı; yoksa yüz uçları 503 döner |
+| `FACE_*` (diğerleri) | hayır | eşikler, kalite ve hız sınırları; ayrıntılar `.env.example` dosyasında |
+| `TEST_DATABASE_URL` | testlerde | test veritabanı adresi. Adı `_test` ile bitmeli. Varsayılan, yerel geliştirme parolasıyla `faceattend_test`. |
 
 Durdurmak / yeniden başlatmak / logları görmek:
 
@@ -56,7 +144,7 @@ Yeni bir model değişikliğinden sonra migration üretmek için:
 
 1. Öğretmen (veya admin) dersi ve dersliği seçerek oturum oluşturur: `POST /api/v1/attendance/sessions` → `planned`
 2. Oturumu başlatır: `POST .../sessions/{id}/start` → `active`. Aynı ders veya derslikte aynı anda tek açık oturum olabilir.
-3. Yoklama alınır: manuel olarak `POST .../sessions/{id}/records` (Faz 4'te yüz tanıma da aynı servisi kullanacak).
+3. Yoklama alınır: manuel olarak `POST .../sessions/{id}/records` veya yüz tanımayla (ikisi de aynı servisi kullanır).
    - Öğrenci derse kayıtlı değilse kayıt reddedilir (400).
    - Öğrencinin bu oturumda zaten kaydı varsa yeni kayıt açılmaz; mevcut kayıt döner (`created: false`).
      Veritabanındaki `UNIQUE(student_id, attendance_session_id)` kısıtı eşzamanlı isteklerde de tekrarı engeller.
@@ -84,8 +172,15 @@ Pano verileri `/api/v1/dashboard` ucundan veritabanından anlık hesaplanır.
 
 ## Testler
 
-Testler Docker'daki PostgreSQL'de ayrı bir `faceattend_test` veritabanında çalışır (yoksa otomatik oluşturulur).
-Veritabanı konteyneri açık olmalıdır.
+Testler Docker'daki PostgreSQL'de ayrı bir `faceattend_test` veritabanında çalışır; veritabanı yoksa otomatik
+oluşturulur. Testlerin çalışması için veritabanı konteyneri açık olmalıdır.
+
+Varsayılan test adresi yerel geliştirme parolasını kullanır. `POSTGRES_PASSWORD` için farklı bir parola
+seçtiyseniz test adresini kendiniz verin:
+
+```powershell
+$env:TEST_DATABASE_URL = "postgresql+psycopg://faceattend:<parola>@localhost:5432/faceattend_test"
+```
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
@@ -254,3 +349,48 @@ artırabilir. Betik fotoğrafları canlı tanımadaki gibi 1280 piksele küçül
 - Şifreleme anahtarı döndürme (rotation) yoktur.
 - Kareler saklanmadığı için bir tanıma sonradan görüntüyle doğrulanamaz. Denetim yalnızca yoklama kayıtları,
   adaylar ve işlem günlüğü üzerinden yapılabilir.
+
+## Güvenlik ve biyometrik veri işleme
+
+- **Rıza:** Yüz kaydı yalnızca admin tarafından ve öğrencinin açık rızası beyan edilerek başlatılır
+  (`consent_confirmed: true`). Rıza zamanı ve kaydeden kişi saklanır.
+- **Saklanan veri:** Fotoğraf ve kamera kareleri saklanmaz. Yalnızca SFace yüz vektörleri, Fernet ile şifrelenmiş
+  olarak veritabanında tutulur. Vektörler hiçbir API cevabında yer almaz.
+- **İptal ve silme:** İptal edilen kaydın yüz verisi hemen silinir. Kayıt tamamen de silinebilir.
+- **Erişim:**
+  - Canlı tanıma yalnızca aktif oturumda, dersin öğretmeni veya admin tarafından yapılabilir.
+  - Yetki bağlantı açıkken düzenli olarak yeniden denetlenir.
+  - Çıkış yapılınca, yetki kaybedilince veya oturum bitince bağlantı kapanır.
+- **Sınırlar:**
+  - Kare boyutu, çözünürlük ve kare sıklığı sınırlıdır.
+  - Sıkıştırma bombası koruması vardır.
+  - Kimlik doğrulama mesajı boyutu ve WebSocket mesaj boyutu sınırlıdır.
+- **Saklama ve yedekler:** Veritabanı yedekleri kişisel veri ve şifreli yüz verisi içerir. Bunları ve
+  `FACE_ENCRYPTION_KEY`'i ayrı, güvenli yerlerde saklayın; bkz. [docs/backup-restore.md](docs/backup-restore.md).
+- **Mevzuat:** Biyometrik veri, KVKK ve GDPR kapsamında özel nitelikli kişisel veridir. Gerçek kullanımda
+  aydınlatma metni, açık rıza, saklama süresi ve erişim politikaları kurumunuzun sorumluluğundadır. Bu proje
+  hukuki bir uyum aracı değildir.
+- **Güvenlik açığı bildirimi:** [SECURITY.md](SECURITY.md).
+
+## Üretime alma notları
+
+`compose.yaml` geliştirme içindir. Üretimde:
+
+- `ENVIRONMENT=production` ayarlayın. Bu durumda zayıf veya varsayılan gizli değerlerle uygulama açılmaz.
+- `./app` bağlamasını ve `--reload` seçeneğini kullanmayın. İmajın varsayılan komutu yeterlidir; uygulama root
+  olmayan bir kullanıcıyla çalışır.
+- API'yi TLS sonlandıran bir ters vekilin (reverse proxy) arkasında çalıştırın. WebSocket için `wss://` kullanın.
+- Veritabanı portunu dışarı açmayın. Gizli değerleri bir gizli bilgi yöneticisinde tutun.
+
+## Katkıda bulunma
+
+Bkz. [CONTRIBUTING.md](CONTRIBUTING.md). Gerçek kişilere ait yüz fotoğraflarını, veritabanı yedeklerini veya `.env`
+dosyalarını depoya, issue'lara ya da pull request'lere **eklemeyin**.
+
+## Lisans ve üçüncü taraf bileşenler
+
+- **Proje lisansı:** Henüz bir proje lisansı seçilmedi. Lisans dosyası eklenene kadar tüm hakları yazarlarına
+  aittir.
+- **Üçüncü taraf bileşenler:** Model dosyaları ve bağımlılıkların lisansları için bkz.
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Model dosyaları depoda bulunmaz;
+  `scripts/download_models.py` ile resmi kaynaktan indirilip SHA256 ile doğrulanır.
