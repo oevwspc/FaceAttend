@@ -87,6 +87,25 @@ def add_sample(db: Session, enrollment: FaceEnrollment, image_bytes: bytes, acto
     finally:
         del image
 
+    # Analiz sırasında kayıt iptal edilmiş, silinmiş veya başka örnek eklenmiş olabilir: satırı kilitleyip
+    # güncel haliyle yeniden denetle (iptal edilen kayda yüz verisi yazılmamalı).
+    expected_count = enrollment.sample_count
+    enrollment_id = enrollment.id
+    db.expunge(enrollment)
+    current = db.scalar(
+        select(FaceEnrollment)
+        .where(FaceEnrollment.id == enrollment_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if current is None:
+        db.rollback()
+        raise EnrollmentError("Yüz kaydı bu sırada silindi.", 409)
+    if current.enrollment_status != FaceEnrollmentStatus.PENDING or current.sample_count != expected_count:
+        db.rollback()
+        raise EnrollmentError("Yüz kaydı bu sırada değişti (iptal veya eşzamanlı örnek); tekrar deneyin.", 409)
+    enrollment = current
+
     samples = [*existing, face.embedding]
     enrollment.encrypted_face_representation = cipher.encrypt(samples, engine.model_name)
     enrollment.embedding_model = engine.model_name
@@ -100,8 +119,23 @@ def add_sample(db: Session, enrollment: FaceEnrollment, image_bytes: bytes, acto
     return enrollment
 
 
+def _lock(db: Session, enrollment: FaceEnrollment) -> FaceEnrollment:
+    """Satırı kilitleyip güncel halini okur (eşzamanlı örnek yükleme / iptal / silme yarışlarına karşı)."""
+    current = db.scalar(
+        select(FaceEnrollment)
+        .where(FaceEnrollment.id == enrollment.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if current is None:
+        db.rollback()
+        raise EnrollmentError("Yüz kaydı bulunamadı.", 404)
+    return current
+
+
 def activate(db: Session, enrollment: FaceEnrollment, actor: User) -> FaceEnrollment:
     settings = get_settings()
+    enrollment = _lock(db, enrollment)
     if enrollment.enrollment_status != FaceEnrollmentStatus.PENDING:
         raise EnrollmentError("Yalnızca bekleme durumundaki kayıt etkinleştirilebilir.", 409)
     if enrollment.consent_given_at is None:
@@ -122,6 +156,7 @@ def activate(db: Session, enrollment: FaceEnrollment, actor: User) -> FaceEnroll
 
 
 def revoke(db: Session, enrollment: FaceEnrollment, actor: User) -> FaceEnrollment:
+    enrollment = _lock(db, enrollment)
     if enrollment.enrollment_status == FaceEnrollmentStatus.REVOKED:
         raise EnrollmentError("Kayıt zaten iptal edilmiş.", 409)
     enrollment.enrollment_status = FaceEnrollmentStatus.REVOKED
@@ -136,6 +171,7 @@ def revoke(db: Session, enrollment: FaceEnrollment, actor: User) -> FaceEnrollme
 
 
 def delete(db: Session, enrollment: FaceEnrollment, actor: User) -> None:
+    enrollment = _lock(db, enrollment)
     audit_service.record(
         db, actor, "deleted", "face_enrollment", enrollment.id,
         f"Yüz kaydı ve biyometrik veri silindi (öğrenci #{enrollment.student_id})",

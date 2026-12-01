@@ -267,3 +267,68 @@ def test_multipart_or_other_content_type_rejected_415(client, admin_headers, stu
     files = {"file": ("a.png", make_frame(1), "image/png")}
     assert client.post(URL.format(student.id) + "/samples", files=files, headers=admin_headers).status_code == 415
     assert post_raw(client, admin_headers, student.id, make_frame(1), "text/plain").status_code == 415
+
+
+def _upload_while_gated(client, headers, student_id, engine, during):
+    """Örnek yükleme analiz aşamasında bekletilir, bu sırada `during()` çalışır, sonra yükleme bırakılır."""
+    import threading
+
+    engine.gate = threading.Event()
+    result = {}
+    thread = threading.Thread(target=lambda: result.update(r=upload(client, headers, student_id, 1)))
+    thread.start()
+    for _ in range(100):
+        if engine.calls:
+            break
+        threading.Event().wait(0.05)
+    during()
+    engine.gate.set()
+    thread.join(timeout=30)
+    engine.gate = None
+    return result["r"]
+
+
+@pytest.mark.security
+def test_sample_upload_racing_revoke_leaves_no_vectors(client, admin_headers, student, scripted, db):
+    """M3: iptal ile eşzamanlı örnek yükleme, iptal edilmiş kayda yüz verisi yazmamalı."""
+    create(client, admin_headers, student.id)
+    response = _upload_while_gated(
+        client, admin_headers, student.id, scripted,
+        lambda: client.post(URL.format(student.id) + "/revoke", headers=admin_headers),
+    )
+    assert response.status_code == 409
+    stored = db.scalar(select(FaceEnrollment).where(FaceEnrollment.student_id == student.id))
+    db.refresh(stored)
+    assert stored.enrollment_status == "revoked"
+    assert stored.encrypted_face_representation is None and stored.sample_count == 0
+
+
+@pytest.mark.security
+def test_sample_upload_racing_delete_does_not_500(client, admin_headers, student, scripted, db):
+    create(client, admin_headers, student.id)
+    response = _upload_while_gated(
+        client, admin_headers, student.id, scripted,
+        lambda: client.delete(URL.format(student.id), headers=admin_headers),
+    )
+    assert response.status_code in (404, 409)
+    assert db.scalar(select(FaceEnrollment).where(FaceEnrollment.student_id == student.id)) is None
+
+
+@pytest.mark.security
+def test_revoke_with_stale_view_still_clears_vectors(client, admin_headers, student, scripted, db):
+    """M3 (ters sıra): iptal işlemi kaydı örnek eklenmeden önce okumuş olsa bile yüz verisi silinmeli."""
+    from app.database.connection import SessionLocal
+    from app.models import User
+    from app.services import enrollment_service
+
+    create(client, admin_headers, student.id)
+    with SessionLocal() as revoking:
+        stale = enrollment_service.get_enrollment(revoking, student.id)  # örnek yokken okundu
+        assert stale.encrypted_face_representation is None
+        assert upload(client, admin_headers, student.id, 1).status_code == 200  # başka işlem örnek ekledi
+        admin = revoking.scalar(select(User).where(User.username == "admin"))
+        enrollment_service.revoke(revoking, stale, admin)
+    stored = db.scalar(select(FaceEnrollment).where(FaceEnrollment.student_id == student.id))
+    db.refresh(stored)
+    assert stored.enrollment_status == "revoked"
+    assert stored.encrypted_face_representation is None and stored.sample_count == 0

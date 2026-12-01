@@ -148,7 +148,10 @@ def revoke_enrollment(student_id: int, admin: AdminUser, db: DbSession):
     summary="Yüz kaydını ve biyometrik veriyi sil (admin)",
 )
 def delete_enrollment(student_id: int, admin: AdminUser, db: DbSession):
-    enrollment_service.delete(db, _enrollment(db, student_id), admin)
+    try:
+        enrollment_service.delete(db, _enrollment(db, student_id), admin)
+    except EnrollmentError as error:
+        raise _error(error) from None
 
 
 @router.get(
