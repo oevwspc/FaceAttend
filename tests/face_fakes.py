@@ -48,3 +48,28 @@ def png_header_only(width: int, height: int) -> bytes:
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     chunk = b"IHDR" + ihdr
     return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ihdr)) + chunk + struct.pack(">I", zlib.crc32(chunk))
+
+
+class FakeFaceEngine:
+    """`FaceEngine` arayüzünü uygulayan sahte motor; gerçek model kullanmaz.
+
+    Görüntünün (0, 0) pikselindeki kırmızı kanal değeri (token) ile önceden tanımlanmış yüz listesi döner.
+    `gate` verilirse `analyze` bu olay set edilene kadar bekler (meşgul senaryoları için).
+    """
+
+    model_name = "fake_sface"
+
+    def __init__(self):
+        self._scripts: dict[int, list] = {}
+        self.gate = None
+        self.calls = 0
+
+    def script(self, token: int, faces: list) -> None:
+        self._scripts[token] = list(faces)
+
+    def analyze(self, image: np.ndarray) -> list:
+        self.calls += 1
+        if self.gate is not None:
+            self.gate.wait(timeout=10)
+        token = int(image[0, 0, 2])
+        return list(self._scripts.get(token, []))

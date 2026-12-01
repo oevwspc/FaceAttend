@@ -16,6 +16,7 @@ from app.api.routes.teachers import router as teacher_router
 from app.api.routes.users import router as user_router
 from app.core.config import DEV_SECRET_MARKER, get_settings
 from app.database.connection import engine
+from app.face.engine import face_engine_status
 
 settings = get_settings()
 logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
@@ -74,7 +75,7 @@ def health_check():
         logger.exception("Sağlık kontrolünde veritabanına ulaşılamadı")
         database = "unavailable"
     body = {"status": "ok" if database == "ok" else "degraded", "service": settings.app_name,
-            "version": settings.app_version, "database": database}
+            "version": settings.app_version, "database": database, "face_recognition": face_engine_status()}
     return JSONResponse(body, status_code=200 if database == "ok" else 503)
 
 
