@@ -63,6 +63,7 @@ class FakeFaceEngine:
         self._scripts: dict[int, list] = {}
         self.gate = None
         self.calls = 0
+        self.fallback: list = []  # token'ı okunamayan (ör. küçültülmüş) karelerde dönülecek yüzler
 
     def script(self, token: int, faces: list) -> None:
         self._scripts[token] = list(faces)
@@ -72,4 +73,4 @@ class FakeFaceEngine:
         if self.gate is not None:
             self.gate.wait(timeout=10)
         token = int(image[0, 0, 2])
-        return list(self._scripts.get(token, []))
+        return list(self._scripts.get(token, self.fallback))

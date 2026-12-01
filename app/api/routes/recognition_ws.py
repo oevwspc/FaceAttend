@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, WebSocket
@@ -27,7 +27,7 @@ from app.database.connection import SessionLocal
 from app.face import crypto
 from app.face.crypto import FaceCryptoUnavailable
 from app.face.engine import FaceAnalysis, FaceEngine, FaceEngineUnavailable, get_face_engine
-from app.face.image import MAX_LONG_SIDE, MAX_SHORT_SIDE, InvalidImage, decode_frame
+from app.face.image import MAX_LONG_SIDE, MAX_SHORT_SIDE, InvalidImage, decode_frame_with_size
 from app.face.matcher import Gallery, match_faces
 from app.models.attendance import AttendanceSession
 from app.models.enums import AttendanceSessionStatus
@@ -117,12 +117,27 @@ def _load_gallery(course_id: int) -> Gallery:
         return recognition_service.load_gallery(db, course_id)
 
 
-def _analyze(engine: FaceEngine, data: bytes) -> list[FaceAnalysis]:
-    image = decode_frame(data)
+def _analyze(engine: FaceEngine, data: bytes) -> tuple[list[FaceAnalysis], tuple[int, int]]:
+    """Kareyi çözer ve analiz eder. Kutular, istemcinin gönderdiği (küçültülmemiş) karenin koordinatlarına
+    çevrilir; ikinci değer o karenin (genişlik, yükseklik) bilgisidir."""
+    image, (width, height) = decode_frame_with_size(data)
     try:
-        return engine.analyze(image)
+        faces = engine.analyze(image)
+        processed_width = image.shape[1]
     finally:
         del image
+    if processed_width != width:
+        factor = width / processed_width
+        faces = [
+            replace(face, box=_scale_box(face.box, factor, width, height)) for face in faces
+        ]
+    return faces, (width, height)
+
+
+def _scale_box(box: tuple[int, int, int, int], factor: float, width: int, height: int) -> tuple[int, int, int, int]:
+    x, y, w, h = (round(v * factor) for v in box)
+    x, y = min(max(0, x), width), min(max(0, y), height)
+    return x, y, min(w, width - x), min(h, height - y)
 
 
 def _apply(session_id: int, actor_id: int, faces: list[FaceAnalysis], matches) -> list[dict]:
@@ -279,15 +294,14 @@ class RecognitionConnection:
         started = time.perf_counter()
         try:
             await self._recheck_if_due()
-            faces = await run_in_threadpool(_analyze, self.engine, data)
+            faces, frame_size = await run_in_threadpool(_analyze, self.engine, data)
             del data
+            base = {"frame_id": frame_id, "frame_size": list(frame_size)}
             if not faces:
-                await self.send({"type": "no_face_detected", "frame_id": frame_id, "processing_ms": _ms(started)})
+                await self.send({"type": "no_face_detected", **base, "processing_ms": _ms(started)})
                 return
             results = await self._decide(faces)
-            await self.send(
-                {"type": "frame_result", "frame_id": frame_id, "processing_ms": _ms(started), "faces": results}
-            )
+            await self.send({"type": "frame_result", **base, "processing_ms": _ms(started), "faces": results})
         except InvalidImage as error:
             await self.send({"type": "invalid_frame", "frame_id": frame_id, "code": error.code, "message": error.message})
         except _Refusal as refusal:

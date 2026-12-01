@@ -428,3 +428,23 @@ def test_revoked_student_not_named_after_being_recorded(client, db, ctx):
         ws.send_bytes(make_frame(1))
         face = ws.receive_json()["faces"][0]
     assert face["result"] == "unknown_face" and "student" not in face
+
+
+def test_boxes_are_in_sent_frame_coordinates(client, ctx):
+    """M7: büyük kare işleme için küçültülse de kutular istemcinin gönderdiği karenin koordinatlarında dönmeli."""
+    ctx["engine"].fallback = [FaceAnalysis((100, 50, 200, 200), 0.95, unit_vector(120))]  # 1280x720'de
+    with ready_ws(client, ctx) as ws:
+        ws.send_bytes(make_frame(250, size=(1920, 1080), fmt="jpg", flat=True))
+        message = ws.receive_json()
+    assert message["frame_size"] == [1920, 1080]
+    assert message["faces"][0]["box"] == [150, 75, 300, 300]
+
+
+def test_frame_size_reported_for_unscaled_frames(client, ctx):
+    with ready_ws(client, ctx) as ws:
+        ws.send_bytes(make_frame(1))
+        message = ws.receive_json()
+        ws.send_bytes(make_frame(5))
+        empty = ws.receive_json()
+    assert message["frame_size"] == [320, 240] and message["faces"][0]["box"] == list(BOX)
+    assert empty["type"] == "no_face_detected" and empty["frame_size"] == [320, 240]

@@ -7,6 +7,10 @@ Her kişinin ilk `--enroll-count` fotoğrafı kayıt örneği, kalanları sorgu 
 - Gerçek eşleşme (genuine): sorgu ↔ aynı kişinin kaydı. Eşiğin altında kalırsa yanlış ret (FRR).
 - Sahte eşleşme (impostor): sorgu ↔ başka kişinin kaydı. Eşiğin üstünde kalırsa yanlış kabul (FAR).
 Puan = kişinin kayıt örneklerine en yüksek kosinüs benzerliği (uygulamadaki eşleştirmeyle aynı).
+FAR burada 1:1'dir (bir sorgu ↔ bir kişi). Canlı tanıma en iyi eşleşmeyi derse kayıtlı N öğrenci arasından
+seçtiği için gerçek yanlış kabul riski N ile artar; `FAR@N` sütunu bunun kaba tahminidir (--gallery-size).
+Fotoğraflar canlı tanımadaki gibi 1280 piksele küçültülmez; yüksek çözünürlüklü kamera kareleri biraz farklı
+sonuç verebilir.
 Görüntüler kopyalanmaz, saklanmaz; çıktı yalnızca sayılardır. Puanlar olasılık değildir.
 
 Kullanım:
@@ -28,6 +32,18 @@ def compute_rates(
         frr = sum(score < threshold for score in genuine) / len(genuine) if genuine else 0.0
         rows.append((threshold, far, frr))
     return rows
+
+
+def gallery_far(far: float, gallery_size: int) -> float:
+    """1:1 FAR'dan, N öğrencilik bir galeride yanlış kabul olasılığının kaba tahmini: 1 - (1 - FAR)^N.
+
+    Canlı tanıma bir yüzü derse kayıtlı tüm öğrencilerle karşılaştırıp en iyisini seçer; kayıtlı olmayan
+    biri için en az bir öğrencinin eşiği geçme olasılığı öğrenci sayısıyla artar. Karşılaştırmaların bağımsız
+    olduğu varsayılır (gerçekte benzer görünen kişiler bu tahmini aşabilir).
+    """
+    if gallery_size <= 0:
+        return 0.0
+    return 1.0 - (1.0 - far) ** gallery_size
 
 
 def _collect(faces_dir: Path) -> dict[str, list[Path]]:
@@ -63,6 +79,8 @@ def main() -> int:
     parser.add_argument("--min", type=float, default=0.20)
     parser.add_argument("--max", type=float, default=0.80)
     parser.add_argument("--step", type=float, default=0.01)
+    parser.add_argument("--gallery-size", type=int, default=40,
+                        help="derste tanınabilecek öğrenci sayısı; FAR@N tahmini için (varsayılan 40)")
     args = parser.parse_args()
 
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -101,9 +119,12 @@ def main() -> int:
 
     print(f"kişi: {len(enrolled)}  gerçek eşleşme: {len(genuine)}  sahte eşleşme: {len(impostor)}  "
           f"atlanan foto (0 veya >1 yüz): {skipped}")
-    print(f"{'eşik':>6} {'FAR':>8} {'FRR':>8}")
+    n = args.gallery_size
+    print(f"{'eşik':>6} {'FAR':>8} {'FRR':>8} {f'FAR@{n}':>10}")
     for threshold, far, frr in rows:
-        print(f"{threshold:>6.2f} {far:>8.4f} {frr:>8.4f}")
+        print(f"{threshold:>6.2f} {far:>8.4f} {frr:>8.4f} {gallery_far(far, n):>10.4f}")
+    print(f"FAR@{n}: tanınmayan bir kişinin {n} öğrencilik bir derste en az bir öğrenciyle eşleşme olasılığının "
+          "kaba tahmini (karşılaştırmalar bağımsız varsayılır).")
     eer = min(rows, key=lambda r: abs(r[1] - r[2]))
     print(f"yaklaşık EER: eşik {eer[0]:.2f} (FAR {eer[1]:.4f}, FRR {eer[2]:.4f})")
     strict = [r for r in rows if r[1] <= 0.001]

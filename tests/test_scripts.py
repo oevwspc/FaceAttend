@@ -31,3 +31,13 @@ def test_scripts_show_help(script):
         [sys.executable, script, "--help"], capture_output=True, text=True, timeout=60
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_gallery_far_grows_with_number_of_students():
+    """M8: canlı tanıma en iyi eşleşmeyi N öğrenci arasından seçer; 1:1 FAR tek başına riski göstermez."""
+    from scripts.evaluate_thresholds import gallery_far
+
+    assert gallery_far(0.0, 50) == 0.0
+    assert gallery_far(0.001, 1) == pytest.approx(0.001)
+    assert gallery_far(0.001, 30) == pytest.approx(1 - 0.999**30)
+    assert gallery_far(0.001, 30) > 25 * 0.001

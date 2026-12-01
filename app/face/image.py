@@ -86,6 +86,14 @@ def _check_dimensions(width: int, height: int) -> None:
 
 def decode_frame(data: bytes) -> np.ndarray:
     """JPEG/PNG baytlarını BGR uint8 diziye çözer; sınırları uygular, büyük kareyi küçültür."""
+    return decode_frame_with_size(data)[0]
+
+
+def decode_frame_with_size(data: bytes) -> tuple[np.ndarray, tuple[int, int]]:
+    """`decode_frame` gibi; ek olarak gönderilen karenin özgün (genişlik, yükseklik) değerini döner.
+
+    İşlenen dizi küçültülmüş olabilir; koordinatları özgün kareye çevirmek için kullanılır.
+    """
     max_bytes = get_settings().face_max_frame_bytes
     if len(data) > max_bytes:
         raise InvalidImage("too_large", f"Görüntü dosyası çok büyük (en fazla {max_bytes} bayt).")
@@ -112,4 +120,4 @@ def decode_frame(data: bytes) -> np.ndarray:
         scale = PROCESSING_LONG_SIDE / long_side
         size = (max(1, round(width * scale)), max(1, round(height * scale)))
         image = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
-    return image
+    return image, (width, height)

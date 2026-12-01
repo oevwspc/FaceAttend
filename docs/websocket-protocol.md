@@ -61,7 +61,7 @@ Boyutlar önce dosya başlığından okunur. Başlığında sınırı aşan boyu
 ### `frame_result` — en az bir yüz bulundu
 Karedeki **her yüz ayrı ayrı** değerlendirilir:
 ```json
-{"type": "frame_result", "frame_id": 41, "processing_ms": 87, "faces": [
+{"type": "frame_result", "frame_id": 41, "frame_size": [1280, 720], "processing_ms": 87, "faces": [
   {"result": "recognized_and_recorded", "box": [412, 120, 96, 118], "detection_score": 0.97,
    "student": {"id": 7, "student_number": "20210042", "full_name": "Ayşe Yılmaz"},
    "similarity": 0.71, "attendance_status": "present", "record_id": 305},
@@ -82,13 +82,25 @@ Karedeki **her yüz ayrı ayrı** değerlendirilir:
 | `pending_review` | `LOW ≤ puan < HIGH`; yoklama yazılmadı, öğretmen onayı için aday açıldı/güncellendi (`candidate_id`) |
 | `unknown_face` | puan < LOW veya aday yok; **öğrenci ve puan gönderilmez**, hiçbir şey saklanmaz |
 
-`box`: `[x, y, genişlik, yükseklik]` piksel. Koordinatlar işlenen kareye göredir; kare küçültüldüyse küçültülmüş
-kareye göre verilir. Aynı karede iki yüz aynı öğrenciye eşleşirse yalnızca en yüksek puanlı yüz o öğrenciye atanır,
-diğeri `unknown_face` olur.
+`frame_size`: İstemcinin gönderdiği karenin `[genişlik, yükseklik]` değeri (piksel).
+
+`box`: `[x, y, genişlik, yükseklik]` piksel, **gönderilen karenin** koordinatlarında. Kutu doğrudan istemcinin kendi
+görüntüsü üzerine çizilebilir.
+- Uzun kenarı 1280 pikselden büyük kareler sunucuda yalnızca işlem için küçültülür. Kutular küçültülmüş karede
+  bulunup `frame_size`'a geri ölçeklenir; bu yüzden birkaç piksellik yuvarlama farkı olabilir.
+- Kare istemcide gönderilmeden önce ölçeklendiyse (örneğin video 1920 genişliğindeyken 640 genişliğe
+  çevrildiyse), kutuyu ekrandaki görüntüye taşımak istemcinin işidir: `ekran_x = box_x * ekran_genişliği /
+  frame_size[0]`.
+
+Aynı karede iki yüz aynı öğrenciye eşleşirse yalnızca en yüksek puanlı yüz o öğrenciye atanır, diğeri
+`unknown_face` olur.
+
+Her yüz, her karede veritabanında yeniden denetlenir: yüz kaydı hâlâ aktif mi, öğrenci hâlâ derse kayıtlı mı?
+Kaydı iptal edilen öğrenci bir sonraki karede artık tanınmaz ve adı dönülmez.
 
 ### `no_face_detected`
 ```json
-{"type": "no_face_detected", "frame_id": 42, "processing_ms": 35}
+{"type": "no_face_detected", "frame_id": 42, "frame_size": [1280, 720], "processing_ms": 35}
 ```
 
 ### `invalid_frame`

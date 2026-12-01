@@ -226,12 +226,24 @@ Kurallar:
 Betik, her kişi için ayrı bir klasör (`kişi/*.jpg`) bekler. Çıktısı:
 - her eşik için **FAR** (başka birini kabul etme) ve **FRR** (kişinin kendisini reddetme) oranları, ayrı ayrı,
 - yaklaşık EER,
-- FAR ≤ %0.1 sağlayan en düşük eşik.
+- FAR ≤ %0.1 sağlayan en düşük eşik,
+- `FAR@N`: dersteki öğrenci sayısına göre yanlış kabul tahmini (`--gallery-size N`, varsayılan 40).
 
 Fotoğraflar kopyalanmaz ve saklanmaz. `HIGH` düşük FAR'a göre, `LOW` ise kabul edilebilir FRR'ye göre seçilir.
 
+**FAR neden tek başına yetmez:** Betiğin FAR değeri 1:1 bir karşılaştırma içindir (bir yüz ↔ bir kişi). Canlı tanıma
+ise bir yüzü derse kayıtlı **tüm** öğrencilerle karşılaştırır ve en iyisini seçer. Kayıtlı olmayan birinin en az bir
+öğrenciyle yanlışlıkla eşleşme riski öğrenci sayısıyla artar; kabaca `1 − (1 − FAR)^N`. Örneğin 1:1 FAR %0,1 iken
+40 kişilik bir derste bu risk yaklaşık %3,9'dur. Eşiği seçerken `FAR@N` sütununa, gerçek ders büyüklüğüyle bakın.
+Bu tahmin karşılaştırmaların bağımsız olduğunu varsayar; birbirine benzeyen kişiler (örneğin ikizler) riski
+artırabilir. Betik fotoğrafları canlı tanımadaki gibi 1280 piksele küçültmez.
+
 ### Sınırlılıklar
 
+- **Gerçek bir yüzle tanıma henüz doğrulanmadı.** Faz 4 testleri gerçek YuNet ve SFace modellerini yüz olmayan
+  görüntülerde ve OpenCV'nin kendi eşleştirme fonksiyonuyla karşılaştırarak denedi. Rıza vermiş bir katılımcının
+  fotoğrafıyla uçtan uca deneme (kayıt → yüksek / sınır / bilinmeyen yollar) yapılmadı. Bu deneme
+  `FACEATTEND_TEST_FACES_DIR` ve `scripts/evaluate_thresholds.py` ile yapılmalıdır.
 - **Canlılık (liveness) tespiti yoktur.** Sistem basılı bir fotoğrafla veya ekrandaki bir görüntüyle kandırılabilir;
   bu yüzden öğretmen gözetiminde kullanılmalıdır.
 - Işık, açı, maske, gözlük ve düşük çözünürlük doğruluğu düşürür. YuNet yaklaşık 10–300 piksellik yüzler için
