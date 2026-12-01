@@ -22,6 +22,9 @@
 - Sonuç türleri tam olarak: `recognized_and_recorded`, `pending_review`, `unknown_face`, `duplicate_attendance`, `no_face_detected`, `processing_busy`, `invalid_frame`, `session_closed`, `error`.
 - WS kapatma kodları: 4401 kimlik, 4403 yetki, 4404 oturum yok, 4409 oturum aktif değil/bitti, 4503 yüz tanıma kullanılamıyor.
 - Varsayılan ayarlar: LOW 0.363 (Görev 0'da OpenCV kaynağından doğrulanır), HIGH 0.50 (**kalibre edilmemiş, geçici**), algılama ≥ 0.9, yüz kısa kenarı ≥ 80 px, netlik ≥ 50.0, örnek 3–10, kare ≤ 2 MB, en büyük 1920×1080 (uzun×kısa kenar), en küçük 160×120, uzun kenarı 1280'den büyük kare 1280'e küçültülür, eşzamanlı çıkarım 2.
+- WS kare sıklığı: bağlantı başına iki kare arasında en az `FACE_WS_MIN_FRAME_INTERVAL_MS` (varsayılan 200 ms, en fazla ~5 kare/sn); daha sık gelen kare `processing_busy` ile atılır.
+- WS yeniden denetimi şunların hepsini kapsar: oturum `active`, `UserSession` geçerli, kullanıcı `is_active`, kullanıcı hâlâ `can_manage_course` (ders başka öğretmene verilirse 4403).
+- Test kategorileri `pytest.ini`'de kayıtlı işaretlerle ayrılır: `real_models` (gerçek YuNet/SFace dosyaları gerekir; yoksa atlanır), `websocket`, `security`; işaretsiz testler birim/veritabanı testleridir. Sahte motorla geçen testler "gerçek tanıma çalışıyor" kanıtı sayılmaz.
 - Testler gerçek PostgreSQL `faceattend_test` üzerinde: `.venv/Scripts/python.exe -m pytest` (Docker'daki `faceattend-db` çalışıyor olmalı).
 - Her görevin sonunda tüm test paketi geçer; commit mesajları Türkçe, `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` satırıyla biter.
 
@@ -82,9 +85,11 @@
   - OpenCV kaynak kodundaki SFace eşiğini doğrula: `opencv/opencv` deposunda `samples/dnn/face_detect.py` (veya `.cpp`) içinde `cosine_similarity_threshold` değeri. 0.363 değilse Global Constraints'teki LOW varsayılanı buna göre değişir.
   - Lisanslar: YuNet MIT (Shiqi Yu), SFace Apache-2.0; yayımlanmış SHA256 yok.
 - [ ] **Step 2: Kullanıcıya tek mesajla sun ve onay bekle:** paketler + sürümler + tekerlek durumu, iki model dosyası (ad, kaynak, lisans, boyut, hedef `models/`), sağlama toplamı olmadığı ve ilk indirmede SHA256 sabitleneceği. **Onay gelmeden Step 3'e geçme.** Onay beklenirken yalnızca Görev 2 yapılabilir (yeni paket gerektirmez); diğer tüm görevler `cv2`/`numpy`/`cryptography` gerektirir.
-- [ ] **Step 3: Onaydan sonra:** sürümleri `requirements.txt`'e sabitle, `.venv/Scripts/python.exe -m pip install -r requirements-dev.txt`.
-- [ ] **Step 4: `scripts/download_models.py` yaz:** argümansız çalışınca `models/` yoksa oluşturur, her dosyayı indirir (dosya zaten varsa ve SHA256 tutuyorsa atlar), SHA256'yı `MODELS` sabitiyle karşılaştırır, tutmazsa dosyayı siler ve hata koduyla çıkar. `--print-hashes` bayrağı yalnızca hesaplanan değerleri yazar (ilk sabitleme için). Yalnızca standart kütüphane (`urllib.request`, `hashlib`).
-- [ ] **Step 5: İlk indirme:** `python scripts/download_models.py --print-hashes` → değerleri `MODELS`'e yaz → `python scripts/download_models.py` → "doğrulandı" çıktısı.
+- [ ] **Step 3: Onaydan sonra:** sürümleri `requirements.txt`'e sabitle (onaylanan rapordaki değerler: `opencv-python-headless==4.14.0.94`, `numpy==2.5.5`, `cryptography==50.0.2`; `websockets` zaten `uvicorn[standard]` ile geliyor, eklenmez), `.venv/Scripts/python.exe -m pip install -r requirements-dev.txt`.
+- [ ] **Step 4: `scripts/download_models.py` yaz:** argümansız çalışınca `models/` yoksa oluşturur, her dosyayı indirir (dosya zaten varsa ve SHA256 tutuyorsa atlar), SHA256'yı `MODELS` sabitiyle karşılaştırır, tutmazsa dosyayı siler ve hata koduyla çıkar. Yalnızca standart kütüphane (`urllib.request`, `hashlib`). SHA256 değerleri **indirmeden önce** opencv_zoo deposundaki Git LFS işaretçilerinden (`oid sha256:`) alınıp sabitlenir — ilk indirmeye güvenme yok:
+  - `face_detection_yunet_2023mar.onnx` — 232 589 bayt — `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`
+  - `face_recognition_sface_2021dec.onnx` — 38 696 353 bayt — `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79`
+- [ ] **Step 5: İndirme:** `python scripts/download_models.py` → iki dosya için "doğrulandı" çıktısı; ikinci çalıştırma indirmeden atlar.
 - [ ] **Step 6:** `.gitignore`'a `models/*.onnx` ekle; `compose.yaml` `api` servisine `- ./models:/app/models:ro` ekle.
 - [ ] **Step 7: Doğrula:** `.venv/Scripts/python.exe -c "import cv2; print(cv2.__version__, hasattr(cv2,'FaceDetectorYN'), hasattr(cv2,'FaceRecognizerSF'))"` → sürüm, `True True`. `git status` → `.onnx` dosyaları listelenmez.
 - [ ] **Step 8: Commit** — `requirements.txt .gitignore compose.yaml scripts/download_models.py models/.gitkeep`, mesaj: `chore: yüz tanıma bağımlılıkları ve model indirme betiği`.
@@ -99,7 +104,7 @@
 - Test: `tests/test_face_crypto.py`
 
 **Interfaces:**
-- Produces (config): `Settings` alanları `face_encryption_key: str | None = None`, `face_models_dir: str = "models"`, `face_match_low_threshold: float = 0.363`, `face_match_high_threshold: float = 0.50`, `face_detection_min_score: float = 0.9`, `face_min_face_size: int = 80`, `face_min_sharpness: float = 50.0`, `face_enroll_min_samples: int = 3`, `face_enroll_max_samples: int = 10`, `face_max_frame_bytes: int = 2_097_152`, `face_max_concurrent_inferences: int = 2` (1–16), `face_ws_auth_timeout_seconds: float = 5.0`, `face_ws_recheck_seconds: float = 10.0`, `face_gallery_refresh_seconds: float = 30.0`.
+- Produces (config): `Settings` alanları `face_encryption_key: str | None = None`, `face_models_dir: str = "models"`, `face_match_low_threshold: float = 0.363`, `face_match_high_threshold: float = 0.50`, `face_detection_min_score: float = 0.9`, `face_min_face_size: int = 80`, `face_min_sharpness: float = 50.0`, `face_enroll_min_samples: int = 3`, `face_enroll_max_samples: int = 10`, `face_max_frame_bytes: int = 2_097_152`, `face_max_concurrent_inferences: int = 2` (1–16), `face_ws_auth_timeout_seconds: float = 5.0`, `face_ws_recheck_seconds: float = 10.0`, `face_gallery_refresh_seconds: float = 30.0`, `face_ws_min_frame_interval_ms: int = 200` (0–5000).
 - Produces (crypto):
   - `class FaceCryptoUnavailable(Exception)` — anahtar yok.
   - `class UndecryptableRepresentation(Exception)` — çözülemeyen blob.
@@ -424,6 +429,11 @@ def test_unknown_creates_nothing(db, ...):                             # tablo s
 def test_revoked_or_unenrolled_student_not_recorded(db, ...):          # Review Focus 3: galeri yüklendikten sonra iptal/dersten çıkarma → unknown_face
 def test_undecryptable_enrollment_skipped_in_gallery(db, ...):         # Review Focus 4
 def test_ended_session_raises_session_closed(db, ...):
+def test_concurrent_recognition_creates_single_record(...):
+    # iki ayrı SessionLocal + threading.Barrier ile aynı öğrenci için eşzamanlı apply_matches (RECORD)
+    # → DB'de tek kayıt; bir sonuç recognized_and_recorded, diğeri duplicate_attendance
+def test_concurrent_borderline_creates_single_candidate(...):
+    # aynı şekilde eşzamanlı REVIEW → tek pending satır, seen_count 2
 ```
 
 - [ ] **Step 2:** FAIL. - [ ] **Step 3:** Uygula. Bekleyen aday upsert'i: PostgreSQL `insert(...).on_conflict_do_update(index_elements=[attendance_session_id, student_id], index_where=status == 'pending', set_={similarity: greatest(...), last_seen_at: now, seen_count: +1})` (eşzamanlı bağlantılar için). `record_attendance` `AttendanceError("invalid")` → `unknown_face`; `"conflict"` → `SessionClosed`. - [ ] **Step 4:** PASS + tüm paket. - [ ] **Step 5: Commit** — `feat: tanıma sonuçlarını yoklamaya ve inceleme kuyruğuna uygulama`.
@@ -509,7 +519,11 @@ def test_invalid_frame_keeps_connection(...):        # çöp bayt → invalid_fr
 def test_processing_busy(...):                       # gate'li sahte motor: kare1, kare2 → processing_busy; gate.set() → kare1 frame_result
 def test_text_message_after_auth_is_error(...):      # Review Focus 2: error, bağlantı sürer
 def test_session_end_closes_with_session_closed(...):# HTTP ile oturumu bitir (force) → sonraki kare session_closed + 4409
-def test_logout_closes_4401(...):                    # Review Focus 5: recheck 0 sn; /auth/logout → sonraki kare error/unauthorized + 4401
+def test_logout_closes_4401(...):                    # Review Focus 5: recheck 0 sn; POST /api/v1/auth/logout → sonraki kare error/unauthorized + 4401
+def test_deactivated_user_closes_4401(...):          # admin kullanıcıyı pasifleştirir → 4401
+def test_course_reassigned_closes_4403(...):         # ders başka öğretmene atanır → sonraki denetimde error/forbidden + 4403
+def test_frame_rate_limit(...):                      # min aralık 1000 ms (monkeypatch): kare1 sonucu sonrası hemen kare2 → processing_busy
+def test_closed_session_accepts_no_attendance(...):  # oturum bittikten sonra işlenen karede DB'de yeni kayıt yok
 def test_client_disconnect_is_clean(...):            # kare gönder, hemen kapat → sunucu logunda exception yok (caplog)
 def test_frames_not_logged(caplog, ...):             # caplog metninde ham bayt/base64 yok
 ```
@@ -553,5 +567,8 @@ Not: `/auth/logout` ucunun gerçek yolunu `app/api/routes/authentication.py`'den
 - [ ] **Step 1:** Tam pytest (gerçek modellerle; `FACEATTEND_TEST_FACES_DIR` varsa o da), `ruff check --select F,E9,B,S app scripts tests`, `pip-audit -r requirements.txt`.
 - [ ] **Step 2:** İzole Docker yığını (ayrı proje adı/portlar/birim, `.env` yok, `FACE_ENCRYPTION_KEY` komut satırında geçici): sıfırdan kurulum, `opencv` içe aktarma, sağlıkta `face_recognition: ready`, down/up kalıcılık, `down -v`.
 - [ ] **Step 3:** İzole yığına karşı uçtan uca betik (sentetik veri): admin → öğrenci, ders, oturum → `ws_test_client.py` ile yüzsüz kare → `no_face_detected`; yüz kaydı uçlarının hata yolları; aday ucu boş liste; `force` ile bitirme. Ortalama `processing_ms` ölç (README'ye).
-- [ ] **Step 4:** Gerçek yığın: **önce `pg_dump` yedeği**, sonra güncelle; sağlık, alembic `0004`, mevcut kayıt sayıları korunmuş, loglar temiz.
-- [ ] **Step 5:** 10 maddelik rapor, `C:\Users\User\Desktop\Claude Code\FaceAttendCopyPhase4` kopyası (robocopy; `.venv`, `__pycache__`, `.pytest_cache`, `.ruff_cache` hariç; `models/*.onnx` dahil), PR aç; birleştirme için onay bekle.
+- [ ] **Step 4:** Gerçek yığın: **önce yedek** — `docker exec faceattend-db pg_dump -U faceattend -Fc faceattend` çıktısı `C:\Users\User\Desktop\Claude Code\FaceAttendBackups\faceattend-<tarih>-pre-phase4.dump` dosyasına (proje kopyasının **dışında**; içinde kişisel veriler ve şifreli yüz verisi var). Dosyanın var ve boş olmadığı, `pg_restore --list` ile okunabildiği doğrulanır. Sonra güncelle; sağlık, alembic `0004`, mevcut kayıt sayıları (yedek öncesiyle karşılaştırmalı) korunmuş, loglar temiz.
+- [ ] **Step 5:** `docs/backup-restore.md`: yedek alma, geri yükleme (`pg_restore --clean --if-exists`), `FACE_ENCRYPTION_KEY` kaybolursa yüz kayıtlarının yeniden alınması gerektiği, anahtarın yedekten ayrı saklanması. Commit.
+- [ ] **Step 6:** `C:\Users\User\Desktop\Claude Code\FaceAttendCopyPhase4` kopyası (robocopy; `.git` dahil; `.venv`, `__pycache__`, `.pytest_cache`, `.ruff_cache`, **`.env` hariç**; `models/*.onnx` dahil — biyometrik veri değil). Kopyada `app/`, `tests/`, `scripts/`, `docs/`, `requirements*.txt`, `compose.yaml`, `Dockerfile`, `alembic.ini` ve iki model dosyasının varlığını, `.env`'in yokluğunu doğrula.
+- [ ] **Step 7:** Bağımsız inceleme: en yetenekli modelde tek, taze bir inceleyici tüm dalı (`main...HEAD`) inceler — değişen her dosya, migration, API/WS davranışı, yetki, şifreleme, yoklama entegrasyonu, test sonuçları. Kritik/yüksek bulgular düzeltilip testler yeniden çalıştırılır; orta/düşük olanlar raporda listelenir.
+- [ ] **Step 8:** 12 maddelik faz raporu (kullanıcının Faz 4 onay mesajındaki liste), PR aç; birleştirme ve Faz 5 için onay bekle.
