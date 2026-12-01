@@ -39,6 +39,9 @@ logger = logging.getLogger("faceattend.recognition.ws")
 
 router = APIRouter()
 
+MAX_AUTH_MESSAGE_CHARS = 8192  # JWT + JSON için fazlasıyla yeterli; daha büyüğü ayrıştırılmaz
+MIN_WATCHDOG_INTERVAL_SECONDS = 0.1
+
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_FORBIDDEN = 4403
 CLOSE_NOT_FOUND = 4404
@@ -173,14 +176,34 @@ class RecognitionConnection:
     # --- akış ---
 
     async def run(self) -> None:
+        watchdog: asyncio.Task | None = None
         try:
             if await self._handshake():
+                # Kare gelmese de yetki ve oturum düzenli denetlenir (çıkış, yetki kaybı, oturum sonu).
+                watchdog = asyncio.create_task(self._watchdog())
                 await self._receive_loop()
         finally:
-            if self.processing is not None and not self.processing.done():
-                self.processing.cancel()
+            for task in (watchdog, self.processing):
+                if task is not None and not task.done():
+                    task.cancel()
             self.gallery = None
             self.recorded.clear()
+
+    async def _watchdog(self) -> None:
+        while not self.closed:
+            await asyncio.sleep(max(self.settings.face_ws_recheck_seconds, MIN_WATCHDOG_INTERVAL_SECONDS))
+            if self.closed:
+                return
+            try:
+                await run_in_threadpool(_check_access, self.auth.user_id, self.auth.user_session_id, self.session_id)
+            except _Refusal as refusal:
+                await self.refuse(refusal.kind, refusal.close_code)
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Bağlantı yeniden denetlenemedi (oturum %s)", self.session_id)
+            self.last_check = time.monotonic()
 
     async def _handshake(self) -> bool:
         try:
@@ -192,12 +215,13 @@ class RecognitionConnection:
             self.closed = True
             return False
         token = None
-        if message.get("text") is not None:
+        text = message.get("text")
+        if text is not None and len(text) <= MAX_AUTH_MESSAGE_CHARS:
             try:
-                payload = json.loads(message["text"])
+                payload = json.loads(text)
                 if isinstance(payload, dict) and payload.get("type") == "auth":
                     token = payload.get("token")
-            except ValueError:
+            except (ValueError, RecursionError):
                 token = None
         if not isinstance(token, str) or not token:
             await self.refuse("unauthorized", CLOSE_UNAUTHORIZED)

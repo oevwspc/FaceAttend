@@ -363,3 +363,51 @@ def test_frames_not_logged(client, ctx, caplog):
         ws.receive_json()
     text = caplog.text
     assert "PNG" not in text and "IHDR" not in text and frame[:32].hex() not in text
+
+
+# --- İnceleme bulguları I3 / M1 / M2 ------------------------------------------------
+
+
+@pytest.fixture
+def fast_watchdog(monkeypatch):
+    monkeypatch.setattr(get_settings(), "face_ws_recheck_seconds", 0.2)
+
+
+@pytest.mark.security
+def test_idle_connection_closed_after_logout(client, ctx, fast_watchdog):
+    """I3: kare göndermeyen bağlantı da çıkıştan sonra kapanmalı."""
+    with ready_ws(client, ctx) as ws:
+        assert client.post("/api/v1/auth/logout", headers=ctx["setup"]["teacher_headers"]).status_code == 204
+        message = ws.receive_json()  # kare göndermeden
+        assert message["type"] == "error" and message["code"] == "unauthorized"
+        expect_close(ws, 4401)
+
+
+@pytest.mark.security
+def test_idle_connection_closed_after_session_end(client, ctx, fast_watchdog):
+    h = ctx["setup"]["teacher_headers"]
+    with ready_ws(client, ctx) as ws:
+        assert client.post(f"/api/v1/attendance/sessions/{ctx['session'].id}/end?force=true", headers=h).status_code == 200
+        assert ws.receive_json()["type"] == "session_closed"
+        expect_close(ws, 4409)
+
+
+@pytest.mark.security
+def test_huge_auth_message_rejected_cleanly(client, ctx, caplog):
+    """M1: devasa/iç içe JSON ile kimlik doğrulama mesajı işleyiciyi çökertmemeli."""
+    caplog.set_level(logging.ERROR)
+    with connect(client, ctx) as ws:
+        ws.send_text("[" * 1_000_000)
+        message = ws.receive_json()
+        assert message["type"] == "error" and message["code"] == "unauthorized"
+        expect_close(ws, 4401)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_uvicorn_ws_message_size_limited():
+    """M2: uvicorn varsayılanı 16 MiB'lik mesajları belleğe alır; sınır kare sınırının biraz üstüne çekilmeli."""
+    from pathlib import Path
+
+    for path in ("Dockerfile", "compose.yaml"):
+        text = Path(path).read_text(encoding="utf-8")
+        assert "--ws-max-size 2400000" in text, path

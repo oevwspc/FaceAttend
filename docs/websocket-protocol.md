@@ -25,7 +25,7 @@ vektörü yer almaz. `similarity`, kosinüs benzerliğidir (yüksek değer daha 
 - **Kare sırası:** Bağlantı başına aynı anda **tek kare** işlenir. Bir sonraki kareyi göndermek için önceki karenin
   cevabını bekleyin. Önceki kare işlenirken ya da iki kare arasındaki en kısa süre (`min_frame_interval_ms`,
   varsayılan 200 ms) dolmadan gelen kare kuyruğa alınmaz, atılır ve `processing_busy` döner.
-- **Yeniden denetim:** Bağlantı açıkken en geç 10 sn'de bir şunlar yeniden denetlenir:
+- **Yeniden denetim:** Bağlantı açıkken, kare gönderilmese bile, en geç 10 sn'de bir şunlar yeniden denetlenir:
   - kullanıcı oturumu (çıkış yapılmış mı, süresi dolmuş mu),
   - kullanıcının aktifliği,
   - ders yetkisi,
@@ -43,6 +43,8 @@ vektörü yer almaz. `similarity`, kosinüs benzerliğidir (yüksek değer daha 
 | İşleme | uzun kenarı 1280'den büyük kare 1280'e küçültülür |
 | Biçim | JPEG veya PNG |
 | Kare aralığı | ≥ 200 ms (`FACE_WS_MIN_FRAME_INTERVAL_MS`) |
+| WebSocket mesajı | ≤ 2 400 000 bayt (uvicorn `--ws-max-size`); daha büyüğünde bağlantı 1009 ile kapanır |
+| Kimlik doğrulama mesajı | ≤ 8192 karakter |
 
 Boyutlar önce dosya başlığından okunur. Başlığında sınırı aşan boyut bildiren dosya hiç çözülmez
 (sıkıştırma bombası koruması).
