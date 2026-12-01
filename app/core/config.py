@@ -7,7 +7,9 @@ from cryptography.fernet import Fernet
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEV_SECRET_MARKER = "dev-only"
+DEV_SECRET_MARKER = "dev-only"  # noqa: S105 (gizli değer değil; üretimde reddedilen işaret)
+# Yalnızca yerel geliştirme/test için herkesçe bilinen parola; üretimde reddedilir.
+DEV_DATABASE_PASSWORD = "devpassword"  # noqa: S105 (üretimde reddedilen bilinen parola)
 
 
 class Settings(BaseSettings):
@@ -63,6 +65,8 @@ class Settings(BaseSettings):
     def _forbid_dev_secret_in_production(self) -> "Settings":
         if self.environment == "production" and DEV_SECRET_MARKER in self.jwt_secret_key:
             raise ValueError("Üretim ortamında JWT_SECRET_KEY mutlaka değiştirilmelidir.")
+        if self.environment == "production" and f":{DEV_DATABASE_PASSWORD}@" in self.database_url:
+            raise ValueError("Üretim ortamında herkesçe bilinen geliştirme veritabanı parolası kullanılamaz.")
         return self
 
     @model_validator(mode="after")

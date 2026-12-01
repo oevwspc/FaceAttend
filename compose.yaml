@@ -2,19 +2,23 @@ services:
   api:
     build: .
     container_name: faceattend-api
-    # Geliştirme: kod değişikliklerinde otomatik yeniden yükleme
+    # GELİŞTİRME yapılandırması: kod klasörü bağlanır ve değişikliklerde otomatik yeniden yüklenir (--reload).
+    # Üretimde bu satırı ve ./app bağlamasını kullanmayın; Dockerfile'daki varsayılan komut yeterlidir.
     command: sh -c "python -m app.database.migrate && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --ws-max-size 2400000 --reload"
+    # Yalnızca bu bilgisayardan erişilebilir. Aynı ağdaki başka cihazlardan erişim gerekiyorsa bunu bilinçli olarak
+    # değiştirin (ör. "8000:8000") ve önünde TLS'li bir ters vekil kullanın.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+      - "[::1]:8000:8000"
     volumes:
       - ./app:/app/app
       # Yüz tanıma modelleri (scripts/download_models.py ile indirilir), salt okunur
       - ./models:/app/models:ro
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-faceattend}:${POSTGRES_PASSWORD:-devpassword}@db:5432/${POSTGRES_DB:-faceattend}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-faceattend}:${POSTGRES_PASSWORD:?.env dosyasında POSTGRES_PASSWORD tanımlanmalı}@db:5432/${POSTGRES_DB:-faceattend}
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-faceattend-dev-only-secret-change-me-in-production-0000}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?.env dosyasında JWT_SECRET_KEY tanımlanmalı}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-480}
       TIMEZONE: ${TIMEZONE:-Europe/Istanbul}
       LATE_AFTER_MINUTES: ${LATE_AFTER_MINUTES:-15}
@@ -53,7 +57,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-faceattend}
       POSTGRES_USER: ${POSTGRES_USER:-faceattend}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env dosyasında POSTGRES_PASSWORD tanımlanmalı}
     # Yalnızca bu bilgisayardan erişilebilir; aynı ağdaki başka cihazlar veritabanına bağlanamaz.
     # IPv6 yerel adresi de gerekli: Windows'ta "localhost" önce ::1'e çözülür, yoksa her bağlantı ~10 sn bekler.
     ports:

@@ -46,7 +46,10 @@ def test_missing_key_rejected_in_production():
 
 
 def test_production_with_valid_key_accepted():
-    settings = Settings(environment="production", jwt_secret_key="x" * 40, face_encryption_key=new_key())
+    settings = Settings(
+        environment="production", jwt_secret_key="x" * 40, face_encryption_key=new_key(),
+        database_url="postgresql+psycopg://faceattend:Gu9lu-Parola@db:5432/faceattend",
+    )
     assert settings.face_encryption_key
 
 
@@ -65,3 +68,20 @@ def test_get_cipher_with_key(monkeypatch):
     monkeypatch.setattr(crypto, "get_settings", lambda: Settings(face_encryption_key=new_key()))
     assert isinstance(crypto.get_cipher(), EmbeddingCipher)
     assert crypto.face_crypto_configured() is True
+
+
+def test_production_rejects_default_database_password():
+    """Public sürüm: herkesçe bilinen geliştirme parolası (devpassword) üretimde kullanılamaz."""
+    with pytest.raises(ValidationError):
+        Settings(
+            environment="production", jwt_secret_key="x" * 40, face_encryption_key=new_key(),
+            database_url="postgresql+psycopg://faceattend:devpassword@db:5432/faceattend",
+        )
+
+
+def test_production_accepts_custom_database_password():
+    settings = Settings(
+        environment="production", jwt_secret_key="x" * 40, face_encryption_key=new_key(),
+        database_url="postgresql+psycopg://faceattend:Gu9lu-Parola@db:5432/faceattend",
+    )
+    assert settings.environment == "production"

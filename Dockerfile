@@ -12,6 +12,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY alembic.ini .
 COPY app ./app
 
+# Uygulama root olmayan bir kullanıcıyla çalışır.
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin faceattend
+USER faceattend
+
 EXPOSE 8000
 
 # Önce veritabanı şeması güncellenir (mevcut veriler korunur), sonra API başlar.

@@ -36,7 +36,7 @@ from app.main import app  # noqa: E402
 from app.models import Student, Teacher, User  # noqa: E402
 from app.models.enums import UserRole  # noqa: E402
 
-DEFAULT_PASSWORD = "TestParola123"
+DEFAULT_PASSWORD = "TestParola123"  # noqa: S105 (yalnızca test kullanıcıları)
 
 
 def ensure_database(url: str) -> None:

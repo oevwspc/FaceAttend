@@ -65,12 +65,12 @@ def test_legacy_database_keeps_existing_students():
 
 
 def test_first_admin_created_only_once(db):
-    settings = Settings(first_admin_password="IlkAdmin12345", first_admin_username="kurucu")
+    settings = Settings(first_admin_password="IlkAdmin12345", first_admin_username="kurucu")  # noqa: S106 (test verisi)
     ensure_first_admin(db, settings)
     ensure_first_admin(db, settings)
     admins = db.query(User).filter(User.role == UserRole.ADMIN).all()
     assert [a.username for a in admins] == ["kurucu"]
-    assert admins[0].hashed_password != "IlkAdmin12345"
+    assert admins[0].hashed_password != "IlkAdmin12345"  # noqa: S105 (test verisi)
 
 
 def test_first_admin_skipped_without_password(db):
