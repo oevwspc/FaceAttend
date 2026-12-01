@@ -2,7 +2,9 @@ from datetime import timedelta
 
 import pytest
 
-from app.models import AttendanceRecord, AttendanceSession
+from sqlalchemy import func, select
+
+from app.models import AttendanceRecord, AttendanceSession, AuditLog
 from app.models.enums import AttendanceSessionStatus, AttendanceStatus, RecognitionMethod
 from app.services import attendance_service
 
@@ -294,3 +296,83 @@ def test_student_sees_own_history_only(client, setup, make_student_account):
     # Öğrenci oturumu görebilir ama kayıt listesine/düzeltmeye erişemez
     assert client.get(f"/api/v1/attendance/sessions/{session['id']}", headers=my_headers).status_code == 200
     assert client.get(f"/api/v1/attendance/sessions/{session['id']}/records", headers=my_headers).status_code == 403
+
+
+# --- Faz 4: record_attendance() geriye uyumlu ekleri ---------------------------
+
+
+def _active_session(db, setup) -> AttendanceSession:
+    session = AttendanceSession(
+        course_id=setup["course"]["id"],
+        classroom_id=setup["room"]["id"],
+        status=AttendanceSessionStatus.ACTIVE,
+        start_time=attendance_service.now(),
+    )
+    db.add(session)
+    db.commit()
+    return session
+
+
+def _teacher_user_id(db, setup) -> int:
+    from app.models import User
+
+    return db.scalar(select(User.id).where(User.username == "hoca"))
+
+
+def test_record_without_commit_keeps_caller_changes_on_duplicate(db, setup):
+    session = _active_session(db, setup)
+    sid = setup["students"][0]["id"]
+    attendance_service.record_attendance(db, session, sid, AttendanceStatus.PRESENT, RecognitionMethod.MANUAL, None)
+    db.add(AuditLog(action="marker", entity_type="test", description="çağıranın değişikliği"))
+    db.flush()
+    result = attendance_service.record_attendance(
+        db, session, sid, AttendanceStatus.PRESENT, RecognitionMethod.FACE, None, commit=False
+    )
+    assert result.created is False
+    db.commit()
+    assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == "marker")) == 1
+
+
+def test_integrity_error_rolls_back_only_savepoint(db, setup, monkeypatch):
+    """Eşzamanlı istek senaryosu: ön kontrol kaydı görmez, INSERT kısıta takılır.
+    Çağıranın aynı işlemdeki değişiklikleri korunmalı (eskiden tüm işlem geri alınıyordu)."""
+    session = _active_session(db, setup)
+    sid = setup["students"][0]["id"]
+    attendance_service.record_attendance(db, session, sid, AttendanceStatus.PRESENT, RecognitionMethod.MANUAL, None)
+    db.add(AuditLog(action="marker", entity_type="test", description="çağıranın değişikliği"))
+    db.flush()
+    real_find = attendance_service._find_record
+    calls = {"n": 0}
+
+    def find_once_missing(db_, session_id, student_id):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else real_find(db_, session_id, student_id)
+
+    monkeypatch.setattr(attendance_service, "_find_record", find_once_missing)
+    result = attendance_service.record_attendance(
+        db, session, sid, AttendanceStatus.PRESENT, RecognitionMethod.FACE, None, commit=False
+    )
+    assert result.created is False
+    db.commit()
+    assert db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == "marker")) == 1
+
+
+def test_record_without_commit_is_rolled_back_with_caller(db, setup):
+    session = _active_session(db, setup)
+    sid = setup["students"][1]["id"]
+    result = attendance_service.record_attendance(
+        db, session, sid, AttendanceStatus.PRESENT, RecognitionMethod.FACE, None, confidence=0.7, commit=False
+    )
+    assert result.created is True and result.record.id is not None
+    db.rollback()
+    assert db.scalar(select(func.count()).select_from(AttendanceRecord)) == 0
+
+
+def test_reviewed_by_is_written_for_face_records(db, setup):
+    session = _active_session(db, setup)
+    teacher_user_id = _teacher_user_id(db, setup)
+    result = attendance_service.record_attendance(
+        db, session, setup["students"][2]["id"], AttendanceStatus.PRESENT, RecognitionMethod.FACE, None,
+        reviewed_by=teacher_user_id,
+    )
+    assert result.record.reviewed_by == teacher_user_id

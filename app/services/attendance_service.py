@@ -129,9 +129,18 @@ def record_attendance(
     actor: User | None,
     confidence: float | None = None,
     allow_ended: bool = False,
+    *,
+    commit: bool = True,
+    reviewed_by: int | None = None,
 ) -> RecordResult:
     """Yoklama kaydı oluşturur. Öğrencinin bu oturumda zaten kaydı varsa yenisini oluşturmaz
-    ve mevcut kaydı `created=False` ile döndürür (tekrar önleme)."""
+    ve mevcut kaydı `created=False` ile döndürür (tekrar önleme).
+
+    - `commit=False`: kayıt eklenir ve flush edilir, commit çağırana bırakılır (çağıranın başka
+      değişiklikleriyle tek işlemde kalıcı olması için; ör. inceleme adayı onayı).
+    - `reviewed_by`: verilirse kaydı inceleyen kullanıcı olarak yazılır (öğretmen onaylı yüz kaydı).
+      Verilmezse eski kural geçerlidir: yalnızca manuel kayıtlarda işlemi yapan kullanıcı.
+    """
     allowed = {AttendanceSessionStatus.ACTIVE}
     if allow_ended:
         allowed.add(AttendanceSessionStatus.ENDED)
@@ -150,14 +159,18 @@ def record_attendance(
         attendance_status=status,
         recognition_method=method,
         confidence=confidence,
-        reviewed_by=actor.id if actor and method == RecognitionMethod.MANUAL else None,
+        reviewed_by=reviewed_by
+        if reviewed_by is not None
+        else (actor.id if actor and method == RecognitionMethod.MANUAL else None),
     )
-    db.add(record)
     try:
-        db.flush()
+        # Savepoint: tekrar hatasında yalnızca bu ekleme geri alınır; çağıranın aynı işlemdeki
+        # değişiklikleri ve satır kilitleri korunur.
+        with db.begin_nested():
+            db.add(record)
+            db.flush()
     except IntegrityError:
         # Aynı anda gelen iki istek: veritabanının UNIQUE kısıtı ikincisini durdurur.
-        db.rollback()
         existing = _find_record(db, session.id, student_id)
         if existing is None:
             raise
@@ -165,7 +178,10 @@ def record_attendance(
     audit_service.record(
         db, actor, "recorded", "attendance_record", record.id, f"Yoklama kaydı ({method.value}): {status.value}"
     )
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return RecordResult(record, created=True)
 
 

@@ -9,3 +9,6 @@ pyjwt==2.15.1
 argon2-cffi==25.1.0
 python-multipart==0.0.34
 tzdata==2026.6
+opencv-python-headless==4.14.0.94
+numpy==2.5.5
+cryptography==50.0.2

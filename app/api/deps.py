@@ -35,6 +35,11 @@ class AuthContext:
 def get_auth_context(db: DbSession, token: Annotated[str | None, Depends(oauth2_scheme)]) -> AuthContext:
     if not token:
         raise _UNAUTHORIZED
+    return authenticate_token(db, token)
+
+
+def authenticate_token(db: Session, token: str) -> AuthContext:
+    """JWT'yi ve sunucu tarafı oturumu doğrular (HTTP ve WebSocket ortak). Geçersizse 401 HTTPException."""
     try:
         payload = decode_access_token(token)
         user_id = int(payload["sub"])

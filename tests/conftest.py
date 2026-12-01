@@ -7,6 +7,8 @@ Her testten önce tüm tablolar boşaltılır. Tüm veriler sentetiktir.
 
 import os
 
+from cryptography.fernet import Fernet
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -21,6 +23,8 @@ if not make_url(TEST_DATABASE_URL).database.endswith("_test"):
 # Uygulama modülleri içe aktarılmadan önce ayarlanmalı (motor içe aktarılırken oluşturulur).
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["ENVIRONMENT"] = "test"
+# Testlere özel geçici yüz şifreleme anahtarı (gerçek anahtar değildir, hiçbir yerde saklanmaz).
+os.environ.setdefault("FACE_ENCRYPTION_KEY", Fernet.generate_key().decode())
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -134,3 +138,24 @@ def make_student_account(client, db):
         return student, auth_headers(client, name)
 
     return factory
+
+
+@pytest.fixture
+def fake_engine():
+    """Gerçek model yerine sahte yüz motoru (birim/API testleri için)."""
+    from app.face.engine import override_face_engine
+    from tests.face_fakes import FakeFaceEngine
+
+    engine = FakeFaceEngine()
+    override_face_engine(engine)
+    yield engine
+    override_face_engine(None)
+
+
+@pytest.fixture(autouse=True)
+def _reset_warn_once():
+    """Öğrenci kimlikleri her testte 1'den başladığı için 'bir kez uyar' durumu testler arasında sıfırlanır."""
+    from app.services import recognition_service
+
+    recognition_service._warned.clear()
+    yield

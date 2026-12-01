@@ -11,3 +11,7 @@ face_data/
 *.jpeg
 *.png
 *.mp4
+
+# Yüz tanıma model dosyaları (scripts/download_models.py ile indirilir)
+models/*.onnx
+.superpowers/

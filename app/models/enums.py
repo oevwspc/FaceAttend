@@ -28,6 +28,14 @@ class RecognitionMethod(StrEnum):
     SYSTEM = "system"  # Oturum kapanırken kaydı olmayan öğrenciler otomatik "absent" işaretlenir.
 
 
+class CandidateStatus(StrEnum):
+    PENDING = "pending"  # öğretmen kararı bekliyor
+    APPROVED = "approved"  # onaylandı, yoklama yazıldı
+    REJECTED = "rejected"  # reddedildi
+    SUPERSEDED = "superseded"  # öğrencinin kaydı başka yoldan oluştu (yüksek puan veya manuel)
+    EXPIRED = "expired"  # oturum karar verilmeden bitirildi
+
+
 class FaceEnrollmentStatus(StrEnum):
     PENDING = "pending"
     ACTIVE = "active"
