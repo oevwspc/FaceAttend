@@ -389,8 +389,10 @@ dosyalarını depoya, issue'lara ya da pull request'lere **eklemeyin**.
 
 ## Lisans ve üçüncü taraf bileşenler
 
-- **Proje lisansı:** Henüz bir proje lisansı seçilmedi. Lisans dosyası eklenene kadar tüm hakları yazarlarına
-  aittir.
+- **Proje lisansı:** Bu projenin kaynak kodu ve belgeleri [MIT Lisansı](LICENSE) ile lisanslanmıştır
+  (Copyright (c) 2026 FaceAttend Contributors).
+- MIT lisansı yalnızca bu depodaki proje dosyalarını kapsar. Yüz tanıma modelleri ve Python bağımlılıkları kendi
+  lisanslarına tabidir; MIT lisansı bu lisansların yerini almaz.
 - **Üçüncü taraf bileşenler:** Model dosyaları ve bağımlılıkların lisansları için bkz.
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Model dosyaları depoda bulunmaz;
   `scripts/download_models.py` ile resmi kaynaktan indirilip SHA256 ile doğrulanır.
