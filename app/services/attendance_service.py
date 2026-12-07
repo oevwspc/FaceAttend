@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models.attendance import AttendanceCorrection, AttendanceRecord, AttendanceSession
-from app.models.course import CourseEnrollment
+from app.models.classroom import Classroom
+from app.models.course import Course, CourseEnrollment
 from app.models.enums import AttendanceSessionStatus, AttendanceStatus, RecognitionMethod
 from app.models.user import User
 from app.services import audit_service
@@ -51,7 +52,25 @@ def is_enrolled(db: Session, student_id: int, course_id: int) -> bool:
 # --- Oturum yaşam döngüsü: planned -> active -> ended -------------------------
 
 
+def _lock_for_start(db: Session, session: AttendanceSession) -> None:
+    """Başlatma kararını eşzamanlı isteklere karşı tekilleştirir.
+
+    Kilit sırası sabittir: oturum, ders, derslik. Oturum kilidi aynı oturumun iki kez başlatılmasını ve
+    başlatılırken silinmesini önler. Ders ve derslik kilitleri, aynı ders veya derslikteki iki ayrı oturumun
+    aynı anda "açık oturum yok" görüp ikisinin de başlamasını önler.
+    """
+    db.scalar(
+        select(AttendanceSession)
+        .where(AttendanceSession.id == session.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    db.execute(select(Course.id).where(Course.id == session.course_id).with_for_update())
+    db.execute(select(Classroom.id).where(Classroom.id == session.classroom_id).with_for_update())
+
+
 def start_session(db: Session, session: AttendanceSession, actor: User) -> AttendanceSession:
+    _lock_for_start(db, session)
     if session.status != AttendanceSessionStatus.PLANNED:
         raise AttendanceError("Yalnızca planlanmış bir oturum başlatılabilir.", "conflict")
     busy = db.scalar(
