@@ -50,11 +50,12 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
   | Raporlar, CSV, pano | tamamlandı, test edildi |
   | Rızaya dayalı yüz kaydı, şifreli saklama | tamamlandı, test edildi (gerçek yüz olmadan) |
   | WebSocket ile canlı yüz tanıma ve öğretmen incelemesi | tamamlandı, test edildi (gerçek yüz olmadan) |
-  | Web arayüzü (React) | **planlanan** (Faz 5, ayrı geliştirici) |
+  | Web arayüzü (React): giriş, pano, yoklama, yönetim, raporlar | tamamlandı, API'ye bağlı (Faz 5) |
+  | Tarayıcı kamerasının arayüze bağlanması | **geliştirme aşamasında** |
   | Gerçek yüzle doğruluk ölçümü ve eşik kalibrasyonu | **yapılmadı** |
 
 - **Dayanak:** proje faz planı (7 faz: inceleme, backend temeli, yoklama, yüz tanıma, web arayüzü, entegrasyon,
-  teslim). Faz 1–4 tamamlandı.
+  teslim). Faz 1–4 tamamlandı. Faz 5'te web arayüzü `main`'e eklendi; tarayıcı kamerası bağlantısı sürüyor.
 
 ## 4. Sistem mimarisi
 
@@ -65,7 +66,8 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
     sorarsa bu fark açıkça söylenmeli.
   - Uygulamanın katmanları: route'lar (HTTP, yetki) → servisler (iş kuralları) → SQLAlchemy modelleri.
   - Yüz modülü OpenCV ile çalışır ve GPU gerektirmez.
-  - İstemciler: bugün Swagger UI ve komut satırı WebSocket istemcisi; ileride React arayüzü (kesik çizgi).
+  - İstemciler: React web arayüzü (HTTP), Swagger UI ve komut satırı WebSocket istemcisi. Arayüzden canlı
+    tanıma henüz yok (kesik çizgi).
   - Yoklama yalnızca tek bir fonksiyondan yazılır (`attendance_service.record_attendance`). Manuel kayıt, yüz
     tanıma ve öğretmen onayı aynı kuralları kullanır.
 - **Dayanak:** `compose.yaml`, `app/main.py`, `app/services/attendance_service.py`.
@@ -223,7 +225,8 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
 
 - **Ekranda:** madde listesi.
 - **Anlatılacak:**
-  - **Web arayüzü yok.** Demo Swagger ve komut satırıyla yapılıyor. React arayüzü ayrı geliştiricide (Faz 5).
+  - **Tarayıcı kamerası arayüze bağlı değil.** Web arayüzü yönetim ve yoklama ekranlarıyla çalışıyor, ama canlı
+    tanıma bugün yalnızca komut satırı istemcisiyle gösterilebiliyor.
   - Gerçek yüzle uçtan uca tanıma doğrulanmadı; `HIGH` eşiği kalibre edilmedi.
   - Canlılık tespiti yok (fotoğraf veya ekranla kandırılabilir).
   - Işık, açı, maske ve düşük çözünürlük doğruluğu düşürür. Modellerin başarımı demografik gruplar arasında farklı
@@ -233,7 +236,8 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
   - Oturum yaşam döngüsünde üç yarış durumu bulundu: aynı anda başlatma, başlatılırken silme, bitirilirken manuel
     kayıt. Düzeltmesi açık PR #9'da; `main`'de ve demoda henüz yok. Bu durumlar ancak istekler milisaniyeler
     içinde çakışırsa ortaya çıkar.
-  - CORS yapılandırması yok. Tarayıcıdan farklı bir kaynaktan API çağrısı için gerekecek.
+  - CORS yapılandırması yok. Arayüz geliştirmede Vite yönlendirmesiyle aynı kaynaktan çalıştığı için bugün
+    gerekmiyor; arayüz ayrı bir adresten yayınlanırsa gerekecek.
   - Kareler saklanmadığı için bir tanıma sonradan görüntüyle doğrulanamaz. Bu bilinçli bir gizlilik tercihidir.
 - **Dayanak:** README → Sınırlılıklar, `docs/development/api-contract.md` → Missing capabilities (PR #7).
 
@@ -241,8 +245,8 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
 
 - **Ekranda:** yol haritası.
 - **Anlatılacak:**
-  1. **Faz 5 – React arayüzü:** giriş, pano, yönetim ekranları, tarayıcı kamerasıyla canlı tanıma, aday inceleme,
-     raporlar.
+  1. **Faz 5 – React arayüzü (sürüyor):** giriş, pano, yönetim, yoklama, aday inceleme ve rapor ekranları
+     tamamlandı. Kalan iş: tarayıcı kamerasıyla canlı tanıma.
   2. **Faz 6 – Entegrasyon:** CORS veya aynı kaynak (proxy) kararı, istemci yapılandırma ucu, uçtan uca testler.
   3. **Rızalı katılımcılarla kalibrasyon:** `scripts/evaluate_thresholds.py` ile FAR/FRR ve eşik seçimi.
   4. **Güvenlik:** giriş hız sınırı, anahtar döndürme, üretim için TLS'li ters vekil.
@@ -262,4 +266,4 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
 | Yüz verisi nerede? | Yalnızca şifreli vektörler, veritabanında. Fotoğraf ve kare saklanmaz. Anahtar veritabanında değil, ortam değişkenindedir. |
 | Neden bulut servisi değil? | Biyometrik veri kurum dışına çıkmasın diye. Modeller yerelde ve CPU'da çalışır. |
 | İki öğretmen aynı anda aynı dersi başlatırsa? | Sırayla gelirse ikincisi 409 alır; bu `main`'de var ve test edilmiştir. **Tam aynı anda** gelirse, bugünkü `main`'de ikisi birden başlayabilir. Bu yarış durumu bulundu ve satır kilitleriyle düzeltildi, ama düzeltme **henüz birleştirilmedi** (açık PR #9). Demo `main` üzerinden yapıldığı için bu düzeltme demoda yoktur. |
-| Arayüz nerede? | Ayrı geliştiricide; API sözleşmesi ona göre hazırlandı. Bugünkü demo API üzerinden. |
+| Arayüz nerede? | `frontend/` klasöründe; React ile yazıldı ve API'ye bağlı. Tipleri API'nin OpenAPI şemasından üretiliyor. Tarayıcı kamerası henüz bağlı değil; canlı tanıma komut satırı istemcisiyle gösteriliyor. |

@@ -7,7 +7,9 @@ gerçek çıktılarıdır.
 - Sunumun bölüm bölüm anlatımı: [sunum-rehberi.md](sunum-rehberi.md)
 - Diyagramlar: [mimari-ve-uml.md](mimari-ve-uml.md)
 
-> **Dürüstlük kuralı:** Web arayüzü (React) **henüz yok**. Demo Swagger UI ve komut satırıyla yapılır. Gerçek bir
+> **Dürüstlük kuralı:** Bu senaryo API'yi göstermek için Swagger UI ve komut satırıyla yazılmıştır. Web arayüzü
+> (React, `frontend/`) de demo API'sine bağlanabilir. Arayüz, `$env:VITE_API_PROXY = "http://127.0.0.1:8001"`
+> ile başlatılır ve http://localhost:5173 adresinden açılır. Tarayıcı kamerası arayüze **henüz bağlı değil**. Gerçek bir
 > yüzle tanıma **bu projede henüz doğrulanmadı**. Bölüm 6'daki isteğe bağlı adım dışında yüz tanıma, gerçek
 > kodun yüz bulunmayan bir görüntüye verdiği gerçek cevaplarla gösterilir. Sahte "tanındı" sonucu gösterilmez.
 
@@ -108,7 +110,7 @@ diğer hesapla giriş.
 | Adım | Ne açılır | Ne anlatılır |
 |---|---|---|
 | 1.1 | [mimari-ve-uml.md §1](mimari-ve-uml.md#1-sistem-mimarisi-bileşen--dağıtım) | Sorun: elle yoklama zaman alır ve hataya açıktır. FaceAttend yoklamayı oturum bazında tutar; yüz tanıma, öğretmen onaylı bir **yardımcıdır**. |
-| 1.2 | aynı diyagram | Katmanlar: FastAPI → servisler → PostgreSQL; yüz modülü OpenCV (YuNet + SFace). Web arayüzü **planlanan** (kesik çizgi). |
+| 1.2 | aynı diyagram | Katmanlar: FastAPI → servisler → PostgreSQL; yüz modülü OpenCV (YuNet + SFace). İstemciler: React web arayüzü, Swagger UI, komut satırı. Arayüzden canlı tanıma **planlanan** (kesik çizgi). |
 | 1.3 | [mimari-ve-uml.md §2](mimari-ve-uml.md#2-kullanım-durumları-use-case) | Üç rol: admin, öğretmen, öğrenci. |
 
 ## 2. Kimlik doğrulama ve yetki — Senaryo B (3 dk)

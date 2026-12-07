@@ -1,7 +1,7 @@
 # FaceAttend — Mimari ve UML diyagramları
 
 Bu belge sunumda gösterilecek mimari ve UML diyagramlarını içerir. Diyagramlar `main` dalındaki koddan
-(`app/models`, `app/api/routes`, `app/services`, `app/face`) çıkarılmıştır. Planlanan ama henüz yazılmamış
+(`app/models`, `app/api/routes`, `app/services`, `app/face`, `frontend/`) çıkarılmıştır. Planlanan ama henüz yazılmamış
 bileşenler **kesik çizgiyle** ve "planlanan" etiketiyle gösterilir.
 
 Diyagramlar [Mermaid](https://mermaid.js.org/) ile yazılmıştır. GitHub bunları doğrudan çizer. Tek istisna kullanım
@@ -18,9 +18,9 @@ https://mermaid.live adresine yapıştırıp PNG/SVG olarak dışa aktarabilirsi
 ```mermaid
 flowchart LR
     subgraph Istemci["İstemciler"]
+        FE["React web arayüzü<br/>(frontend/, Vite)"]
         SW["Swagger UI<br/>(/docs)"]
         WSC["scripts/ws_test_client.py<br/>(komut satırı WebSocket istemcisi)"]
-        FE["React web arayüzü<br/>(PLANLANAN — Faz 5)"]
     end
 
     subgraph API["FastAPI uygulaması (app/)"]
@@ -34,9 +34,10 @@ flowchart LR
     DB[("PostgreSQL 16<br/>Alembic migration'ları")]
     MOD[["models/*.onnx<br/>(git'e eklenmez, salt okunur)"]]
 
+    FE -- "HTTP + JSON (JWT Bearer)<br/>Vite /api yönlendirmesi" --> R
+    FE -. "WebSocket: tarayıcı kamerası<br/>(PLANLANAN)" .-> R
     SW -- "HTTP + JSON (JWT Bearer)" --> R
     WSC -- "WebSocket: JSON + ikili kare" --> R
-    FE -. "HTTP / WebSocket" .-> R
     R --> D --> S
     R --> S
     S --> F
@@ -51,7 +52,17 @@ flowchart LR
   kullanılır. Bunun nedeni demo verisini geliştirme verisinden ayırmaktır.
 - **Katmanlar:** route'lar HTTP ve yetkiyi, servisler iş kurallarını, modeller veriyi yönetir. Yoklama tek bir
   yerden yazılır: `attendance_service.record_attendance()`.
-- Web arayüzü henüz yoktur. Demo, Swagger UI ve komut satırı istemcisiyle yapılır.
+- **Web arayüzü** (`frontend/`, React + Vite) REST API'ye bağlı çalışır. Ekranlar:
+  - giriş ve pano;
+  - yoklama oturumları, elle yoklama ve onay bekleyen adaylar;
+  - öğrenciler ve yüz kaydı, dersler ve program;
+  - raporlar ve yönetim ekranları.
+
+  Arayüzün `/api` istekleri Vite üzerinden API'ye yönlendirilir. Tarayıcı aynı kaynakla konuştuğu için CORS
+  gerekmez. API tipleri, API'nin OpenAPI şemasından üretilir.
+- **Henüz bağlı değil:** tarayıcı kamerasıyla canlı tanıma (kesik çizgi). WebSocket ucu backend'de hazırdır ve
+  `scripts/ws_test_client.py` ile test edilir. Arayüz tarafı geliştirme aşamasındadır. Kapı ekranı şimdilik yalnızca
+  aktif oturumu gösterir.
 
 ## 2. Kullanım durumları (use case)
 
