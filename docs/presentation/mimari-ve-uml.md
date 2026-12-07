@@ -4,7 +4,8 @@ Bu belge sunumda gösterilecek mimari ve UML diyagramlarını içerir. Diyagraml
 (`app/models`, `app/api/routes`, `app/services`, `app/face`) çıkarılmıştır. Planlanan ama henüz yazılmamış
 bileşenler **kesik çizgiyle** ve "planlanan" etiketiyle gösterilir.
 
-Diyagramlar [Mermaid](https://mermaid.js.org/) ile yazılmıştır. GitHub bunları doğrudan çizer. Sunum için
+Diyagramlar [Mermaid](https://mermaid.js.org/) ile yazılmıştır. GitHub bunları doğrudan çizer. Tek istisna kullanım
+durumu diyagramıdır (§2): standart UML şekilleri için ayrı bir SVG dosyasıdır. Sunum için
 https://mermaid.live adresine yapıştırıp PNG/SVG olarak dışa aktarabilirsiniz.
 
 İlgili belgeler: [sunum-rehberi.md](sunum-rehberi.md) · [canli-demo-senaryosu.md](canli-demo-senaryosu.md) ·
@@ -54,33 +55,29 @@ flowchart LR
 
 ## 2. Kullanım durumları (use case)
 
-Mermaid'de UML use-case şekli olmadığı için aktörler ve kullanım durumları akış diyagramıyla gösterilmiştir.
+![FaceAttend kullanım durumu diyagramı](use-case.svg)
 
-```mermaid
-flowchart LR
-    A(("Admin"))
-    T(("Öğretmen"))
-    S(("Öğrenci"))
+Diyagram standart UML gösterimiyle çizilmiştir: çöp adam aktörler, elips kullanım durumları ve sistem sınırı.
+Mermaid'de bu şekiller olmadığı için diyagram ayrı bir SVG dosyasıdır: [use-case.svg](use-case.svg). Dosyayı slayta
+doğrudan ekleyebilirsiniz.
 
-    subgraph Sistem["FaceAttend"]
-        UC1([Giriş / çıkış, parola değiştirme])
-        UC2([Kullanıcı hesaplarını yönetme])
-        UC3([Öğrenci, öğretmen, ders, derslik yönetimi])
-        UC4([Derse öğrenci kaydetme, ders programı])
-        UC5([Rızaya dayalı yüz kaydı])
-        UC6([Yoklama oturumu oluşturma / başlatma / bitirme])
-        UC7([Manuel yoklama ve düzeltme])
-        UC8([Canlı yüz tanıma — WebSocket])
-        UC9([Sınır puanlı adayları onaylama / reddetme])
-        UC10([Raporlar ve CSV dışa aktarma])
-        UC11([Pano istatistikleri])
-        UC12([Kendi derslerini ve yoklama geçmişini görme])
-    end
+**Nasıl okunur:**
 
-    A --- UC1 & UC2 & UC3 & UC4 & UC5 & UC6 & UC7 & UC8 & UC9 & UC10 & UC11
-    T --- UC1 & UC6 & UC7 & UC8 & UC9 & UC10 & UC11
-    S --- UC1 & UC10 & UC12
-```
+- **Roller:** roller bir hiyerarşi oluşturur. Üç bant, üç yetki düzeyine karşılık gelir:
+  - **Kullanıcı:** giriş yapmış herkes.
+  - **Personel:** admin veya öğretmen.
+  - **Admin.**
+
+  Bu hiyerarşi koddaki `CurrentUser`, `StaffUser` ve `AdminUser` bağımlılıklarıyla aynıdır (`app/api/deps.py`). Üçgen
+  uçlu oklar genellemedir: alt rol, üst rolün yapabildiği her şeyi yapar. Örneğin öğretmen, hem yoklama bandını hem de
+  hesap bandını kullanır.
+- **«include»:** bir işin her zaman parçası olan adımdır.
+  - Canlı tanıma ve elle yoklama, kaydı aynı yerden yazar: `attendance_service.record_attendance()`.
+  - Bir kaydın düzeltilmesi, düzeltme geçmişine de yazılır.
+  - Yüz kaydı, öğrencinin açık rızası olmadan başlatılamaz.
+- **«extend»:** koşula bağlı ek adımdır. Benzerlik puanı sınır bölgede kalırsa yoklama otomatik alınmaz; öğrenci aday
+  listesine düşer ve öğretmen onaylar ya da reddeder.
+- **Kapsam:** aynı kullanım durumu her rolde farklı veri görür. Bu kurallar `app/services/access.py` içindedir.
 
 | Rol | Kapsam (`app/services/access.py`) |
 |---|---|
