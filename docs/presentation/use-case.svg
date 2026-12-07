@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1170" width="1200" height="1170" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title>FaceAttend — Kullanım durumu (use case) diyagramı</title>
+<defs><marker id="gen" viewBox="0 0 14 14" refX="13" refY="7" markerWidth="14" markerHeight="14" orient="auto" markerUnits="userSpaceOnUse"><path d="M1,1 L13,7 L1,13 z" fill="#ffffff" stroke="#374151" stroke-width="1.4"/></marker><marker id="open" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" orient="auto" markerUnits="userSpaceOnUse"><path d="M1,1 L11,6 L1,11" fill="none" stroke="#6b7280" stroke-width="1.4"/></marker></defs>
+<rect width="1200" height="1170" fill="#ffffff"/>
+<text x="600.0" y="36" font-size="20" text-anchor="middle" font-weight="bold" fill="#1f2937">FaceAttend — Kullanım durumu (use case) diyagramı</text>
+<rect x="330" y="64" width="850" height="1052" rx="6" fill="none" stroke="#1f2937" stroke-width="1.8"/>
+<text x="755.0" y="88" font-size="14" text-anchor="middle" font-weight="bold" fill="#1f2937">FaceAttend sistemi</text>
+<rect x="348" y="100" width="814" height="300" rx="12" fill="#eef4ff" stroke="#9db6e8" stroke-width="1.2"/>
+<text x="366" y="124" font-size="13.5" text-anchor="start" font-weight="bold" fill="#2f5aa8">Hesap ve görüntüleme — tüm kullanıcılar</text>
+<rect x="348" y="420" width="814" height="390" rx="12" fill="#ecfdf3" stroke="#8fd1ad" stroke-width="1.2"/>
+<text x="366" y="444" font-size="13.5" text-anchor="start" font-weight="bold" fill="#1f7a4d">Yoklama — admin ve dersin öğretmeni</text>
+<rect x="348" y="830" width="814" height="270" rx="12" fill="#fff7ed" stroke="#f0bf8a" stroke-width="1.2"/>
+<text x="366" y="854" font-size="13.5" text-anchor="start" font-weight="bold" fill="#a3561a">Yönetim — yalnızca admin</text>
+<g stroke="#6b7280" stroke-width="2" fill="none" stroke-dasharray="4 3"><circle cx="230" cy="215" r="11" fill="#ffffff"/><line x1="230" y1="226" x2="230" y2="259"/><line x1="212" y1="237" x2="248" y2="237"/><line x1="230" y1="259" x2="215" y2="281"/><line x1="230" y1="259" x2="245" y2="281"/></g>
+<text x="230" y="301" font-size="14" text-anchor="middle" font-weight="bold" fill="#6b7280" font-style="italic">Kullanıcı</text>
+<text x="230" y="318" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280">(giriş yapmış herkes)</text>
+<g stroke="#1f2937" stroke-width="2" fill="none"><circle cx="80" cy="370" r="11" fill="#ffffff"/><line x1="80" y1="381" x2="80" y2="414"/><line x1="62" y1="392" x2="98" y2="392"/><line x1="80" y1="414" x2="65" y2="436"/><line x1="80" y1="414" x2="95" y2="436"/></g>
+<text x="80" y="456" font-size="14" text-anchor="middle" font-weight="bold" fill="#1f2937">Öğrenci</text>
+<g stroke="#6b7280" stroke-width="2" fill="none" stroke-dasharray="4 3"><circle cx="230" cy="600" r="11" fill="#ffffff"/><line x1="230" y1="611" x2="230" y2="644"/><line x1="212" y1="622" x2="248" y2="622"/><line x1="230" y1="644" x2="215" y2="666"/><line x1="230" y1="644" x2="245" y2="666"/></g>
+<text x="230" y="686" font-size="14" text-anchor="middle" font-weight="bold" fill="#6b7280" font-style="italic">Personel</text>
+<text x="230" y="703" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280">(admin veya öğretmen)</text>
+<g stroke="#1f2937" stroke-width="2" fill="none"><circle cx="80" cy="780" r="11" fill="#ffffff"/><line x1="80" y1="791" x2="80" y2="824"/><line x1="62" y1="802" x2="98" y2="802"/><line x1="80" y1="824" x2="65" y2="846"/><line x1="80" y1="824" x2="95" y2="846"/></g>
+<text x="80" y="866" font-size="14" text-anchor="middle" font-weight="bold" fill="#1f2937">Öğretmen</text>
+<g stroke="#1f2937" stroke-width="2" fill="none"><circle cx="230" cy="954" r="11" fill="#ffffff"/><line x1="230" y1="965" x2="230" y2="998"/><line x1="212" y1="976" x2="248" y2="976"/><line x1="230" y1="998" x2="215" y2="1020"/><line x1="230" y1="998" x2="245" y2="1020"/></g>
+<text x="230" y="1040" font-size="14" text-anchor="middle" font-weight="bold" fill="#1f2937">Admin</text>
+<line x1="98" y1="372" x2="216" y2="336" stroke="#374151" stroke-width="1.4" marker-end="url(#gen)"/>
+<line x1="230" y1="586" x2="230" y2="336" stroke="#374151" stroke-width="1.4" marker-end="url(#gen)"/>
+<line x1="98" y1="782" x2="216" y2="720" stroke="#374151" stroke-width="1.4" marker-end="url(#gen)"/>
+<line x1="230" y1="940" x2="230" y2="720" stroke="#374151" stroke-width="1.4" marker-end="url(#gen)"/>
+<line x1="252" y1="237" x2="410" y2="162" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="237" x2="410" y2="226" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="237" x2="410" y2="290" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="237" x2="410" y2="354" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="622" x2="410" y2="484" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="622" x2="410" y2="550" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="622" x2="410" y2="634" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="622" x2="410" y2="702" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="622" x2="410" y2="768" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="976" x2="410" y2="892" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="976" x2="410" y2="948" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="976" x2="410" y2="1004" stroke="#374151" stroke-width="1.4"/>
+<line x1="252" y1="976" x2="410" y2="1060" stroke="#374151" stroke-width="1.4"/>
+<path d="M620.0,609.3 L620.0,575.7" fill="none" stroke="#6b7280" stroke-width="1.3" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<rect x="634" y="583" width="72" height="18" rx="3" fill="#ffffff" opacity="0.92"/>
+<text x="670" y="597" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280" font-style="italic">«extend»</text>
+<path d="M651.5,571.4 L860.2,620.2" fill="none" stroke="#6b7280" stroke-width="1.3" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<rect x="727.841640108298" y="580.781162622719" width="72" height="18" rx="3" fill="#ffffff" opacity="0.92"/>
+<text x="763.841640108298" y="594.781162622719" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280" font-style="italic">«include»</text>
+<path d="M671.8,684.0 L844.8,656.1" fill="none" stroke="#6b7280" stroke-width="1.3" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<rect x="722.2884013214205" y="661.0678418651219" width="72" height="18" rx="3" fill="#ffffff" opacity="0.92"/>
+<text x="758.2884013214205" y="675.0678418651219" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280" font-style="italic">«include»</text>
+<path d="M681.6,717.8 L844.4,738.9" fill="none" stroke="#6b7280" stroke-width="1.3" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<rect x="727.0064342628349" y="719.3644719821864" width="72" height="18" rx="3" fill="#ffffff" opacity="0.92"/>
+<text x="763.0064342628349" y="733.3644719821864" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280" font-style="italic">«include»</text>
+<path d="M710.0,1060.0 L830.0,1060.0" fill="none" stroke="#6b7280" stroke-width="1.3" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<rect x="734.0" y="1049" width="72" height="18" rx="3" fill="#ffffff" opacity="0.92"/>
+<text x="770.0" y="1063" font-size="11.5" text-anchor="middle" font-weight="normal" fill="#6b7280" font-style="italic">«include»</text>
+<path d="M805,166 h346 l14,14 v74 h-360 z" fill="#fffbe6" stroke="#d6c26b" stroke-width="1.2"/>
+<path d="M1151,166 v14 h14" fill="none" stroke="#d6c26b" stroke-width="1.2"/>
+<text x="817" y="190" font-size="12" text-anchor="start" font-weight="bold" fill="#1f2937">Kapsam (app/services/access.py)</text>
+<text x="817" y="208" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2937">Admin: tüm veriler</text>
+<text x="817" y="226" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2937">Öğretmen: kendi dersleri ve öğrencileri</text>
+<text x="817" y="244" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2937">Öğrenci: yalnızca kendi kayıtları</text>
+<line x1="805" y1="210.0" x2="710.0" y2="290.0" stroke="#c9b458" stroke-width="1.1" stroke-dasharray="3 3"/>
+<line x1="805" y1="210.0" x2="710.0" y2="354.0" stroke="#c9b458" stroke-width="1.1" stroke-dasharray="3 3"/>
+<path d="M800,452 h351 l14,14 v56 h-365 z" fill="#fffbe6" stroke="#d6c26b" stroke-width="1.2"/>
+<path d="M1151,452 v14 h14" fill="none" stroke="#d6c26b" stroke-width="1.2"/>
+<text x="812" y="476" font-size="12" text-anchor="start" font-weight="bold" fill="#1f2937">Canlı tanıma: WebSocket + YuNet/SFace</text>
+<text x="812" y="494" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2937">Eşik üstü → kayıt; sınır puan → aday listesi.</text>
+<text x="812" y="512" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2937">Kare saklanmaz; karar sunucuda verilir.</text>
+<line x1="800" y1="487.0" x2="710.0" y2="550.0" stroke="#c9b458" stroke-width="1.1" stroke-dasharray="3 3"/>
+<path d="M800,880 h351 l14,14 v56 h-365 z" fill="#fffbe6" stroke="#d6c26b" stroke-width="1.2"/>
+<path d="M1151,880 v14 h14" fill="none" stroke="#d6c26b" stroke-width="1.2"/>
+<text x="812" y="904" font-size="12" text-anchor="start" font-weight="bold" fill="#1f2937">Denetim izi</text>
+<text x="812" y="922" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2937">Her ekleme, değişiklik ve silme işlemi</text>
+<text x="812" y="940" font-size="12" text-anchor="start" font-weight="normal" fill="#1f2937">denetim kaydına (audit_logs) yazılır.</text>
+<line x1="40" y1="1146" x2="80" y2="1146" stroke="#374151" stroke-width="1.4"/>
+<text x="88" y="1150" font-size="12" text-anchor="start" font-weight="normal" fill="#6b7280">ilişki</text>
+<line x1="140" y1="1146" x2="188" y2="1146" stroke="#374151" stroke-width="1.4" marker-end="url(#gen)"/>
+<text x="196" y="1150" font-size="12" text-anchor="start" font-weight="normal" fill="#6b7280">genelleme (alt rol, üst rolün her şeyini yapar)</text>
+<path d="M500,1146 L548,1146" stroke="#6b7280" stroke-width="1.3" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="556" y="1150" font-size="12" text-anchor="start" font-weight="normal" fill="#6b7280">«include» her zaman / «extend» koşula bağlı</text>
+<line x1="860" y1="1146" x2="900" y2="1146" stroke="#6b7280" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="908" y="1150" font-size="12" text-anchor="start" font-weight="normal" fill="#6b7280">soyut aktör (italik, kesik çizgi)</text>
+<ellipse cx="560" cy="162" rx="150" ry="27" fill="#ffffff" stroke="#9db6e8" stroke-width="1.6"/>
+<text x="560" y="166.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Giriş yap / çıkış yap</text>
+<ellipse cx="560" cy="226" rx="150" ry="27" fill="#ffffff" stroke="#9db6e8" stroke-width="1.6"/>
+<text x="560" y="222.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Parolasını ve açık</text>
+<text x="560" y="238.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">oturumlarını yönet</text>
+<ellipse cx="560" cy="290" rx="150" ry="27" fill="#ffffff" stroke="#9db6e8" stroke-width="1.6"/>
+<text x="560" y="286.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Derslerini ve yoklama</text>
+<text x="560" y="302.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">geçmişini görüntüle</text>
+<ellipse cx="560" cy="354" rx="150" ry="27" fill="#ffffff" stroke="#9db6e8" stroke-width="1.6"/>
+<text x="560" y="350.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Raporları görüntüle,</text>
+<text x="560" y="366.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">CSV olarak indir</text>
+<ellipse cx="560" cy="484" rx="150" ry="27" fill="#ffffff" stroke="#8fd1ad" stroke-width="1.6"/>
+<text x="560" y="480.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Yoklama oturumunu yönet</text>
+<text x="560" y="496.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">(oluştur, başlat, bitir)</text>
+<ellipse cx="560" cy="550" rx="150" ry="27" fill="#ffffff" stroke="#8fd1ad" stroke-width="1.6"/>
+<text x="560" y="546.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Kamerayla canlı</text>
+<text x="560" y="562.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">yüz tanıma yoklaması al</text>
+<ellipse cx="560" cy="634" rx="150" ry="27" fill="#ffffff" stroke="#8fd1ad" stroke-width="1.6"/>
+<text x="560" y="630.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Sınır puanlı adayı</text>
+<text x="560" y="646.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">onayla / reddet</text>
+<ellipse cx="560" cy="702" rx="150" ry="27" fill="#ffffff" stroke="#8fd1ad" stroke-width="1.6"/>
+<text x="560" y="698.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Elle yoklama al,</text>
+<text x="560" y="714.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">kaydı düzelt</text>
+<ellipse cx="560" cy="768" rx="150" ry="27" fill="#ffffff" stroke="#8fd1ad" stroke-width="1.6"/>
+<text x="560" y="764.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Pano istatistiklerini</text>
+<text x="560" y="780.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">görüntüle</text>
+<ellipse cx="945" cy="640" rx="125" ry="27" fill="#ffffff" stroke="#8fd1ad" stroke-width="1.6"/>
+<text x="945" y="636.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Yoklamayı kaydet</text>
+<text x="945" y="652.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">(tek yazma noktası)</text>
+<ellipse cx="945" cy="752" rx="115" ry="27" fill="#ffffff" stroke="#8fd1ad" stroke-width="1.6"/>
+<text x="945" y="748.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Düzeltme geçmişine</text>
+<text x="945" y="764.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">yaz</text>
+<ellipse cx="560" cy="892" rx="150" ry="27" fill="#ffffff" stroke="#f0bf8a" stroke-width="1.6"/>
+<text x="560" y="896.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Kullanıcı hesaplarını yönet</text>
+<ellipse cx="560" cy="948" rx="150" ry="27" fill="#ffffff" stroke="#f0bf8a" stroke-width="1.6"/>
+<text x="560" y="944.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Öğrenci, öğretmen, ders</text>
+<text x="560" y="960.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">ve derslikleri yönet</text>
+<ellipse cx="560" cy="1004" rx="150" ry="27" fill="#ffffff" stroke="#f0bf8a" stroke-width="1.6"/>
+<text x="560" y="1000.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Derse öğrenci kaydet,</text>
+<text x="560" y="1016.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">ders programı oluştur</text>
+<ellipse cx="560" cy="1060" rx="150" ry="27" fill="#ffffff" stroke="#f0bf8a" stroke-width="1.6"/>
+<text x="560" y="1056.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Öğrencinin yüzünü kaydet,</text>
+<text x="560" y="1072.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">kaydı iptal et</text>
+<ellipse cx="945" cy="1060" rx="115" ry="27" fill="#ffffff" stroke="#f0bf8a" stroke-width="1.6"/>
+<text x="945" y="1056.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">Öğrencinin açık</text>
+<text x="945" y="1072.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#1f2937">rızasını kaydet</text>
+</svg>
