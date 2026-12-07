@@ -33,11 +33,12 @@ Asıl geliştirme veritabanına (`faceattend`, port `8000`) dokunulmaz. Tüm dem
 
    Beklenen: `"status":"ok"`, `"database":"ok"`.
 
-2. **Demo parolasını belirleyin.** Tüm demo hesapları bu parolayı kullanır. Parola hiçbir dosyaya yazılmaz; her
-   yeni PowerShell penceresinde yeniden girilir:
+2. **Demo parolasını belirleyin.** Tüm demo hesapları bu parolayı kullanır. Parola hiçbir dosyaya yazılmaz.
+   Yazarken ekranda görünmez, bu yüzden projeksiyon açıkken de güvenlidir. Bu pencereyi (**1. pencere**) demo
+   boyunca açık tutun:
 
    ```powershell
-   $env:DEMO_PASSWORD = Read-Host "Demo parolası (en az 8 karakter)"
+   $env:DEMO_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host -AsSecureString "Demo parolası (en az 8 karakter)")).Password
    ```
 
 3. **Demo veritabanını sıfırlayın.** Veritabanını siler, yeniden oluşturur, migration'ları uygular ve `demo_admin`
@@ -47,7 +48,8 @@ Asıl geliştirme veritabanına (`faceattend`, port `8000`) dokunulmaz. Tüm dem
    .venv\Scripts\python.exe scripts\demo.py reset --yes
    ```
 
-4. **Demo API'sini ayrı bir PowerShell penceresinde başlatın** ve pencereyi açık bırakın:
+4. **Demo API'sini ayrı bir PowerShell penceresinde (2. pencere) başlatın** ve pencereyi açık bırakın. Bu
+   pencere sunucu loglarını gösterir; içinde başka komut çalıştırmayın:
 
    ```powershell
    .venv\Scripts\python.exe scripts\demo.py serve
@@ -55,7 +57,7 @@ Asıl geliştirme veritabanına (`faceattend`, port `8000`) dokunulmaz. Tüm dem
 
    Swagger: http://127.0.0.1:8001/docs
 
-5. **Kurgusal veriyi yükleyin** (ilk penceredeki `$env:DEMO_PASSWORD` ile):
+5. **Kurgusal veriyi yükleyin** (1. pencerede; `$env:DEMO_PASSWORD` orada tanımlı):
 
    ```powershell
    .venv\Scripts\python.exe scripts\demo.py seed
@@ -88,7 +90,7 @@ Asıl geliştirme veritabanına (`faceattend`, port `8000`) dokunulmaz. Tüm dem
    | Demo API sağlığı | http://127.0.0.1:8001/api/v1/health | `status: ok`, `database: ok` |
    | Swagger | http://127.0.0.1:8001/docs | sayfa açılıyor |
    | Migration sürümü | `docker exec faceattend-db psql -U faceattend -d faceattend_demo -tAc "select version_num from alembic_version"` | `0004` |
-   | Yüz tanıma | sağlık cevabında `face_recognition` | `not_loaded` (ilk karede `ready` olur). `unavailable` ise bkz. [Yedek planlar](#7-yedek-planlar) |
+   | Yüz tanıma | sağlık cevabında `face_recognition` | `not_loaded` (ilk karede `ready` olur). `unavailable` ise bkz. [Yedek planlar](#8-yedek-planlar) |
    | Demo verisi | `seed` çıktısı | yukarıdaki 4 satır |
 
 Kurgusal veri: 2 derslik (`DEMO-A101`, `DEMO-B202`), 2 öğretmen, 6 öğrenci (`DEMO001`–`DEMO006`), 2 ders
@@ -121,7 +123,7 @@ diğer hesapla giriş.
 | 2.6 | demo_hoca2 | `GET /api/v1/courses/1` | **403** "Bu kayda erişim yetkiniz yok." | Kayıt düzeyinde yetki: başka öğretmenin dersi görünmez. |
 | 2.7 | demo_ogrenci | `GET /api/v1/students` | **200**, yalnızca `Ada Örnek` | Öğrenci yalnızca kendini görür. |
 | 2.8 | demo_ogrenci | `GET /api/v1/dashboard` | **403** | Pano yalnızca admin ve öğretmen için. |
-| 2.9 | herhangi | `GET /api/v1/auth/sessions` → `POST /api/v1/auth/logout` → `GET /api/v1/auth/me` | 200 liste → **204** → **401** | Çıkışta oturum sunucuda iptal edilir; aynı token artık çalışmaz. |
+| 2.9 | herhangi | `GET /api/v1/auth/sessions` → `POST /api/v1/auth/logout` → `GET /api/v1/auth/me` | 200 liste → **204** → **401** | Çıkışta oturum sunucuda iptal edilir; aynı token artık çalışmaz. Swagger eski token'ı tutmaya devam eder: sonraki adımlar için **Authorize → Logout** yapıp yeniden giriş yapın. |
 
 ## 3. Ders ve öğrenci yönetimi — Senaryo C (3 dk)
 
@@ -175,7 +177,8 @@ veritabanını kullanır, demo verisine dokunmaz.
 
 ## 5. WebSocket ve yüz tanıma hattı — Senaryo G + E (4 dk)
 
-**4.3'ten sonra, 4.12'den önce yapın** (oturum aktif olmalı). İkinci bir PowerShell penceresinde:
+**4.3'ten sonra, 4.12'den önce yapın** (oturum aktif olmalı). **1. pencerede** çalıştırın. 2. pencere demo
+API'sini çalıştırdığı için orada komut çalıştırmayın:
 
 ```powershell
 .venv\Scripts\python.exe scripts\ws_test_client.py --base-url ws://127.0.0.1:8001 --session-id 2 --username demo_hoca --images "$env:TEMP\faceattend-demo"

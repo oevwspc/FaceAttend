@@ -45,6 +45,9 @@ flowchart LR
 
 - **Docker Compose** iki servis çalıştırır: `api` (FastAPI + uvicorn) ve `db` (PostgreSQL 16). Portlar yalnızca
   yerel bilgisayara açıktır (`127.0.0.1`).
+- **Canlı demoda** aynı uygulama kodu, `scripts/demo.py serve` ile yerel sanal ortamdan (`.venv`) port 8001'de
+  çalışır. Veritabanı yine Docker'daki PostgreSQL'dir, ama ayrı bir demo veritabanı (`faceattend_demo`)
+  kullanılır. Bunun nedeni demo verisini geliştirme verisinden ayırmaktır.
 - **Katmanlar:** route'lar HTTP ve yetkiyi, servisler iş kurallarını, modeller veriyi yönetir. Yoklama tek bir
   yerden yazılır: `attendance_service.record_attendance()`.
 - Web arayüzü henüz yoktur. Demo, Swagger UI ve komut satırı istemcisiyle yapılır.
@@ -87,7 +90,13 @@ flowchart LR
 
 ## 3. Veritabanı tasarımı (ER diyagramı)
 
-14 tablo, 4 Alembic migration'ı (`0001`–`0004`). Diyagram `app/models` ile birebir aynıdır.
+14 tablo, 4 Alembic migration'ı (`0001`–`0004`). Tablolar, ilişkiler ve anahtar sütunlar `app/models` ile
+uyumludur. Okunabilirlik için diyagram **sadeleştirilmiştir**:
+- Zaman damgası sütunları (`created_at`, `updated_at` vb.) gösterilmez.
+- Kullanıcıya işaret eden denetim alanlarının bir kısmı (`created_by`, `decided_by` vb.) ilişki çizgisi olarak
+  çizilmez.
+
+Tam liste için `app/models/*.py` dosyalarına bakın.
 
 ```mermaid
 erDiagram
@@ -302,8 +311,9 @@ sequenceDiagram
     O->>API: POST /attendance/sessions {course_id, classroom_id}
     API-->>O: 201 status = planned
     O->>API: POST /sessions/{id}/start
-    API->>AS: start_session (oturum, ders, derslik satırları kilitlenir)
-    AS-->>API: aynı ders/derslikte açık oturum yoksa active
+    API->>AS: start_session
+    AS->>DB: aynı ders veya derslikte açık oturum var mı?
+    AS-->>API: yoksa status = active (varsa 409)
     API-->>O: 200 status = active, start_time
     O->>API: POST /sessions/{id}/records {student_id, attendance_status}
     API->>AS: record_attendance (derse kayıtlı mı? zaten kaydı var mı?)

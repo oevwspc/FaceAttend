@@ -60,7 +60,9 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
 
 - **Ekranda:** [mimari-ve-uml.md §1](mimari-ve-uml.md#1-sistem-mimarisi-bileşen--dağıtım) bileşen diyagramı.
 - **Anlatılacak:**
-  - Docker Compose ile iki servis çalışır: FastAPI uygulaması ve PostgreSQL.
+  - Docker Compose ile iki servis çalışır: FastAPI uygulaması ve PostgreSQL. Canlı demoda API, demo verisini
+    ayırmak için yerel sanal ortamdan port 8001'de çalışır. Veritabanı yine Docker'daki PostgreSQL'dir. Hoca
+    sorarsa bu fark açıkça söylenmeli.
   - Uygulamanın katmanları: route'lar (HTTP, yetki) → servisler (iş kuralları) → SQLAlchemy modelleri.
   - Yüz modülü OpenCV ile çalışır ve GPU gerektirmez.
   - İstemciler: bugün Swagger UI ve komut satırı WebSocket istemcisi; ileride React arayüzü (kesik çizgi).
@@ -75,7 +77,7 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
 
   | Teknoloji | Neden |
   |---|---|
-  | Python 3.12 + FastAPI | Tip ipuçlarından otomatik doğrulama ve OpenAPI belgesi; REST ve WebSocket aynı çatıda. |
+  | Python + FastAPI | Tip ipuçlarından otomatik doğrulama ve OpenAPI belgesi; REST ve WebSocket aynı çatıda. Docker imajı Python 3.12 kullanır; canlı demo yerel sanal ortamdaki Python ile çalışır. |
   | PostgreSQL 16 | İlişkisel bütünlük: yabancı anahtar, `UNIQUE`, `CHECK`, koşullu indeks, satır kilitleri. |
   | SQLAlchemy 2 + Alembic | ORM ve sürümlü şema geçişleri. Mevcut veri korunarak şema değiştirilir. |
   | Pydantic | İstek/cevap şemaları: hem doğrulama hem API belgesi. |
@@ -84,7 +86,7 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
   | OpenCV YuNet + SFace | CPU'da çalışır, açık lisanslıdır (MIT, Apache-2.0), harici bulut servisi gerekmez. Yüz verisi kurumdan çıkmaz. |
   | Fernet (cryptography) | Yüz vektörlerinin şifrelenmesi ve bütünlüğünün korunması (AES-128-CBC + HMAC-SHA256). |
   | Docker Compose | Tek komutla tekrarlanabilir kurulum. |
-  | pytest + Ruff + pip-audit | Testler, statik analiz ve güvenlik denetimi, bağımlılık açığı taraması. |
+  | pytest (+ Ruff, pip-audit) | Testler (`requirements-dev.txt`). Statik analiz ve güvenlik denetimi (Ruff) ile bağımlılık açığı taraması (pip-audit) `CONTRIBUTING.md`'deki komutlarla yapılır; bu iki araç `requirements-dev.txt`'de yoktur, ayrıca kurulur. |
 
 - **Dayanak:** `requirements.txt`, `THIRD_PARTY_NOTICES.md` (lisanslar).
 
@@ -163,8 +165,10 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
 - **Anlatılacak:**
   - **Kimlik:**
     - Parolalar Argon2 ile özetlenir.
-    - JWT, sunucudaki oturum kaydına bağlıdır. Çıkış, parola değişikliği ve hesap pasifleştirme oturumları
-      anında iptal eder.
+    - JWT, sunucudaki oturum kaydına bağlıdır. Oturumlar şu durumlarda anında iptal edilir:
+      - çıkışta, o oturum;
+      - kullanıcı kendi parolasını değiştirince, diğer oturumları;
+      - admin parolayı sıfırlayınca veya hesabı pasifleştirince, tüm oturumları.
   - **Yetki:** her uçta rol ve kayıt düzeyinde denetim yapılır. Öğretmen yalnızca kendi dersini, öğrenci yalnızca
     kendini görür. WebSocket bağlantısı açıkken yetki düzenli olarak yeniden denetlenir.
   - **Biyometrik veri:**
@@ -209,7 +213,7 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
   - Demo senaryosu da 2026-12-07'de ayrı demo veritabanında uçtan uca çalıştırıldı; senaryodaki beklenen
     sonuçlar o çalıştırmanın çıktılarıdır.
   - **Ölçülmeyenler:** gerçek yüzle tanıma doğruluğu (FAR/FRR), yük altında başarım.
-- **Dayanak:** `tests/` (22 dosya), `pytest.ini`, `CONTRIBUTING.md`.
+- **Dayanak:** `tests/` (18 test dosyası ve yardımcı modüller), `pytest.ini`, `CONTRIBUTING.md`.
 
 ```powershell
 .venv\Scripts\python.exe -m pytest -q
@@ -226,6 +230,9 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
     olabilir.
   - Şifreleme anahtarı döndürme (key rotation) yok.
   - Giriş denemelerinde hız sınırı (rate limiting) yok.
+  - Oturum yaşam döngüsünde üç yarış durumu bulundu: aynı anda başlatma, başlatılırken silme, bitirilirken manuel
+    kayıt. Düzeltmesi açık PR #9'da; `main`'de ve demoda henüz yok. Bu durumlar ancak istekler milisaniyeler
+    içinde çakışırsa ortaya çıkar.
   - CORS yapılandırması yok. Tarayıcıdan farklı bir kaynaktan API çağrısı için gerekecek.
   - Kareler saklanmadığı için bir tanıma sonradan görüntüyle doğrulanamaz. Bu bilinçli bir gizlilik tercihidir.
 - **Dayanak:** README → Sınırlılıklar, `docs/development/api-contract.md` → Missing capabilities (PR #7).
@@ -254,5 +261,5 @@ Canlı gösterim adımları ayrı belgededir: [canli-demo-senaryosu.md](canli-de
 | Fotoğrafla kandırılabilir mi? | Evet; canlılık tespiti yok. Bu yüzden öğretmen gözetiminde kullanılması öneriliyor ve sınır puanlar öğretmen onayına düşüyor. |
 | Yüz verisi nerede? | Yalnızca şifreli vektörler, veritabanında. Fotoğraf ve kare saklanmaz. Anahtar veritabanında değil, ortam değişkenindedir. |
 | Neden bulut servisi değil? | Biyometrik veri kurum dışına çıkmasın diye. Modeller yerelde ve CPU'da çalışır. |
-| İki öğretmen aynı anda aynı dersi başlatırsa? | Biri başlar, diğeri 409 alır. Satır kilitleriyle korunur ve testlerle doğrulanır (PR #9). |
+| İki öğretmen aynı anda aynı dersi başlatırsa? | Sırayla gelirse ikincisi 409 alır; bu `main`'de var ve test edilmiştir. **Tam aynı anda** gelirse, bugünkü `main`'de ikisi birden başlayabilir. Bu yarış durumu bulundu ve satır kilitleriyle düzeltildi, ama düzeltme **henüz birleştirilmedi** (açık PR #9). Demo `main` üzerinden yapıldığı için bu düzeltme demoda yoktur. |
 | Arayüz nerede? | Ayrı geliştiricide; API sözleşmesi ona göre hazırlandı. Bugünkü demo API üzerinden. |
