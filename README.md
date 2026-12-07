@@ -8,7 +8,10 @@ Yüz tanıma destekli yoklama yönetim sistemi. Bir üniversite bitirme projesid
 >   - öğrenci, öğretmen, ders ve derslik yönetimi
 >   - yoklama sistemi: oturumlar, kayıtlar, düzeltme geçmişi, raporlar, CSV
 >   - yüz tanıma: rızaya dayalı yüz kaydı, WebSocket ile canlı tanıma, öğretmen onaylı inceleme
-> - **Henüz yok:** web arayüzü (React, tarayıcı kamerası). Bu depoda henüz ön yüz kodu bulunmuyor.
+> - **Web arayüzü:** React ile yazıldı ([frontend/](frontend/README.md)). Pano, oturumlar, öğrenciler ve yüz kaydı,
+>   dersler, raporlar ve yönetim ekranları API'ye bağlı çalışıyor.
+> - **Henüz yok:** kapı kamerasının arayüze bağlanması. Kapı ekranı şimdilik aktif oturumu gösteriyor; yoklama elle
+>   ya da onay bekleyen adaylar üzerinden alınıyor.
 > - **Doğrulanmadı:** gerçek bir yüzle uçtan uca tanıma (bkz. [Sınırlılıklar](#sınırlılıklar)).
 
 ## Özellikler
@@ -101,6 +104,19 @@ tests/             pytest testleri (sahte yüz motoru + gerçek model testleri)
 
 > `compose.yaml` bir **geliştirme** yapılandırmasıdır (kod klasörü bağlanır, `--reload`). Üretim için bkz.
 > [Üretime alma notları](#üretime-alma-notları).
+
+### Web arayüzü
+
+API çalışırken ayrı bir terminalde (Node.js 20 veya üstü gerekir):
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Arayüz http://localhost:5173 adresinde açılır ve `/api` isteklerini http://localhost:8000 adresine yönlendirir.
+Ayrıntılar: [frontend/README.md](frontend/README.md).
 
 ## Ortam değişkenleri
 
