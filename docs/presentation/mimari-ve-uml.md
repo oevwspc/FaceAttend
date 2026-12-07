@@ -1,0 +1,385 @@
+# FaceAttend — Mimari ve UML diyagramları
+
+Bu belge sunumda gösterilecek mimari ve UML diyagramlarını içerir. Diyagramlar `main` dalındaki koddan
+(`app/models`, `app/api/routes`, `app/services`, `app/face`) çıkarılmıştır. Planlanan ama henüz yazılmamış
+bileşenler **kesik çizgiyle** ve "planlanan" etiketiyle gösterilir.
+
+Diyagramlar [Mermaid](https://mermaid.js.org/) ile yazılmıştır. GitHub bunları doğrudan çizer. Sunum için
+https://mermaid.live adresine yapıştırıp PNG/SVG olarak dışa aktarabilirsiniz.
+
+İlgili belgeler: [sunum-rehberi.md](sunum-rehberi.md) · [canli-demo-senaryosu.md](canli-demo-senaryosu.md) ·
+[../websocket-protocol.md](../websocket-protocol.md)
+
+---
+
+## 1. Sistem mimarisi (bileşen / dağıtım)
+
+```mermaid
+flowchart LR
+    subgraph Istemci["İstemciler"]
+        SW["Swagger UI<br/>(/docs)"]
+        WSC["scripts/ws_test_client.py<br/>(komut satırı WebSocket istemcisi)"]
+        FE["React web arayüzü<br/>(PLANLANAN — Faz 5)"]
+    end
+
+    subgraph API["FastAPI uygulaması (app/)"]
+        R["api/routes<br/>REST uçları + WebSocket"]
+        D["api/deps<br/>JWT doğrulama, roller, sayfalama"]
+        S["services<br/>iş kuralları: yoklama, erişim,<br/>yüz kaydı, tanıma, raporlar"]
+        F["face<br/>YuNet + SFace (OpenCV),<br/>görüntü denetimi, Fernet şifreleme"]
+        M["models<br/>SQLAlchemy ORM"]
+    end
+
+    DB[("PostgreSQL 16<br/>Alembic migration'ları")]
+    MOD[["models/*.onnx<br/>(git'e eklenmez, salt okunur)"]]
+
+    SW -- "HTTP + JSON (JWT Bearer)" --> R
+    WSC -- "WebSocket: JSON + ikili kare" --> R
+    FE -. "HTTP / WebSocket" .-> R
+    R --> D --> S
+    R --> S
+    S --> F
+    S --> M --> DB
+    F --> MOD
+```
+
+- **Docker Compose** iki servis çalıştırır: `api` (FastAPI + uvicorn) ve `db` (PostgreSQL 16). Portlar yalnızca
+  yerel bilgisayara açıktır (`127.0.0.1`).
+- **Katmanlar:** route'lar HTTP ve yetkiyi, servisler iş kurallarını, modeller veriyi yönetir. Yoklama tek bir
+  yerden yazılır: `attendance_service.record_attendance()`.
+- Web arayüzü henüz yoktur. Demo, Swagger UI ve komut satırı istemcisiyle yapılır.
+
+## 2. Kullanım durumları (use case)
+
+Mermaid'de UML use-case şekli olmadığı için aktörler ve kullanım durumları akış diyagramıyla gösterilmiştir.
+
+```mermaid
+flowchart LR
+    A(("Admin"))
+    T(("Öğretmen"))
+    S(("Öğrenci"))
+
+    subgraph Sistem["FaceAttend"]
+        UC1([Giriş / çıkış, parola değiştirme])
+        UC2([Kullanıcı hesaplarını yönetme])
+        UC3([Öğrenci, öğretmen, ders, derslik yönetimi])
+        UC4([Derse öğrenci kaydetme, ders programı])
+        UC5([Rızaya dayalı yüz kaydı])
+        UC6([Yoklama oturumu oluşturma / başlatma / bitirme])
+        UC7([Manuel yoklama ve düzeltme])
+        UC8([Canlı yüz tanıma — WebSocket])
+        UC9([Sınır puanlı adayları onaylama / reddetme])
+        UC10([Raporlar ve CSV dışa aktarma])
+        UC11([Pano istatistikleri])
+        UC12([Kendi derslerini ve yoklama geçmişini görme])
+    end
+
+    A --- UC1 & UC2 & UC3 & UC4 & UC5 & UC6 & UC7 & UC8 & UC9 & UC10 & UC11
+    T --- UC1 & UC6 & UC7 & UC8 & UC9 & UC10 & UC11
+    S --- UC1 & UC10 & UC12
+```
+
+| Rol | Kapsam (`app/services/access.py`) |
+|---|---|
+| Admin | her şey |
+| Öğretmen | yalnızca kendisine atanmış dersler ve bu derslere kayıtlı öğrenciler |
+| Öğrenci | yalnızca kendi profili, kayıtlı olduğu dersler ve kendi yoklama geçmişi |
+
+## 3. Veritabanı tasarımı (ER diyagramı)
+
+14 tablo, 4 Alembic migration'ı (`0001`–`0004`). Diyagram `app/models` ile birebir aynıdır.
+
+```mermaid
+erDiagram
+    users ||--o{ user_sessions : "açar"
+    users |o--o| teachers : "hesap bağlantısı"
+    users |o--o| students : "hesap bağlantısı"
+    users ||--o{ audit_logs : "işlem yapar"
+    teachers |o--o{ courses : "verir"
+    courses ||--o{ course_enrollments : ""
+    students ||--o{ course_enrollments : "kayıtlıdır"
+    courses ||--o{ course_schedules : "haftalık program"
+    classrooms ||--o{ course_schedules : ""
+    courses ||--o{ attendance_sessions : ""
+    classrooms ||--o{ attendance_sessions : ""
+    attendance_sessions ||--o{ attendance_records : ""
+    students ||--o{ attendance_records : ""
+    attendance_records ||--o{ attendance_corrections : "düzeltme geçmişi"
+    students ||--o| face_enrollments : "en fazla bir"
+    attendance_sessions ||--o{ recognition_candidates : ""
+    students ||--o{ recognition_candidates : ""
+    recognition_candidates |o--o| attendance_records : "onaylanınca"
+
+    users {
+        int id PK
+        string username UK
+        string email UK
+        string hashed_password "Argon2"
+        enum role "admin | teacher | student"
+        bool is_active
+    }
+    user_sessions {
+        string id PK "UUID; JWT 'sid'"
+        int user_id FK
+        datetime expires_at
+        datetime revoked_at "çıkışta dolar"
+    }
+    students {
+        int id PK
+        string full_name
+        string student_number UK
+        string email UK
+        int user_id FK, UK
+    }
+    teachers {
+        int id PK
+        string full_name
+        string email UK
+        int user_id FK, UK
+    }
+    courses {
+        int id PK
+        string course_code UK
+        string course_name
+        int teacher_id FK "ON DELETE SET NULL"
+    }
+    classrooms {
+        int id PK
+        string classroom_name UK
+        int capacity "CHECK > 0"
+    }
+    course_enrollments {
+        int id PK
+        int student_id FK
+        int course_id FK
+    }
+    course_schedules {
+        int id PK
+        int course_id FK
+        int classroom_id FK
+        smallint weekday "0-6"
+        time start_time
+        time end_time "CHECK end > start"
+    }
+    attendance_sessions {
+        int id PK
+        int course_id FK
+        int classroom_id FK
+        enum status "planned | active | ended"
+        datetime start_time
+        datetime end_time
+    }
+    attendance_records {
+        int id PK
+        int attendance_session_id FK
+        int student_id FK
+        enum attendance_status "present | late | absent | excused"
+        enum recognition_method "face | manual | system"
+        float confidence "0-1 veya null"
+        int reviewed_by FK
+    }
+    attendance_corrections {
+        int id PK
+        int attendance_record_id FK
+        enum previous_status
+        enum new_status
+        string reason
+        int corrected_by FK
+    }
+    face_enrollments {
+        int id PK
+        int student_id FK, UK
+        bytes encrypted_face_representation "Fernet ile şifreli"
+        enum enrollment_status "pending | active | revoked"
+        int sample_count
+        datetime consent_given_at
+        int consent_recorded_by FK
+    }
+    recognition_candidates {
+        int id PK
+        int attendance_session_id FK
+        int student_id FK
+        float similarity "kosinüs, olasılık değil"
+        enum status "pending | approved | rejected | superseded | expired"
+        int attendance_record_id FK
+    }
+    audit_logs {
+        int id PK
+        int actor_user_id FK
+        string action
+        string entity_type
+        string description
+    }
+```
+
+**Veritabanı düzeyindeki bütünlük kuralları:**
+- Bir öğrencinin bir oturumda en fazla **bir** yoklama kaydı olabilir: `UNIQUE(student_id, attendance_session_id)`.
+- Bir öğrenci bir derse bir kez kaydolabilir: `UNIQUE(student_id, course_id)`.
+- Bir öğrencinin en fazla bir yüz kaydı olabilir: `UNIQUE(student_id)`.
+- Bir oturumda bir öğrenci için en fazla bir **bekleyen** aday olabilir: `status = 'pending'` koşullu kısmi
+  benzersiz indeks.
+- Yoklaması olan ders, derslik ve öğrenci silinemez (`ON DELETE RESTRICT`).
+- `CHECK` kısıtları: derslik kapasitesi, ders saati sırası, hafta günü aralığı, güven puanı aralığı.
+
+## 4. Durum diyagramları
+
+### Yoklama oturumu
+
+```mermaid
+stateDiagram-v2
+    [*] --> planned: POST /attendance/sessions
+    planned --> [*]: DELETE (yalnızca planned)
+    planned --> active: POST .../start<br/>(aynı ders/derslikte açık oturum yoksa)
+    active --> ended: POST .../end<br/>(kaydı olmayanlar 'absent' işaretlenir)
+    ended --> [*]
+    note right of active
+        Yüz tanıma ve manuel kayıt açık.
+        Bekleyen aday varsa bitirme 409 döner;
+        ?force=true ile adaylar 'expired' olur.
+    end note
+    note right of ended
+        Manuel kayıt ve düzeltme hâlâ yapılabilir.
+    end note
+```
+
+### Yüz kaydı
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: POST (consent_confirmed = true)
+    pending --> pending: POST .../samples (en fazla 10)
+    pending --> active: POST .../activate (en az 3 geçerli örnek)
+    pending --> revoked: POST .../revoke
+    active --> revoked: POST .../revoke (yüz verisi hemen silinir)
+    pending --> [*]: DELETE
+    active --> [*]: DELETE
+    revoked --> [*]: DELETE
+```
+
+### Tanıma adayı (öğretmen incelemesi)
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: LOW ≤ benzerlik < HIGH
+    pending --> approved: öğretmen onaylar → yoklama yazılır
+    pending --> rejected: öğretmen reddeder
+    pending --> superseded: öğrencinin kaydı zaten var
+    pending --> expired: oturum force=true ile bitirildi
+```
+
+## 5. Sıra diyagramları
+
+### Giriş ve yetkilendirme
+
+```mermaid
+sequenceDiagram
+    actor K as Kullanıcı
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    K->>API: POST /auth/login (form: username, password)
+    API->>DB: kullanıcıyı bul (ad veya e-posta)
+    API->>API: Argon2 parola doğrulama
+    API->>DB: user_sessions satırı aç (UUID)
+    API-->>K: 200 {access_token (JWT: sub, sid, exp), expires_at, user}
+    K->>API: GET /students (Authorization: Bearer …)
+    API->>API: JWT imzası ve süresi
+    API->>DB: oturum iptal edilmemiş mi? kullanıcı aktif mi?
+    API->>API: rol ve kayıt görünürlüğü
+    API-->>K: 200 (rolüne göre filtrelenmiş liste) veya 401 / 403
+    K->>API: POST /auth/logout
+    API->>DB: revoked_at = şimdi
+    API-->>K: 204 — aynı token artık 401 alır
+```
+
+### Yoklama oturumu (manuel yol)
+
+```mermaid
+sequenceDiagram
+    actor O as Öğretmen
+    participant API as FastAPI
+    participant AS as attendance_service
+    participant DB as PostgreSQL
+    O->>API: POST /attendance/sessions {course_id, classroom_id}
+    API-->>O: 201 status = planned
+    O->>API: POST /sessions/{id}/start
+    API->>AS: start_session (oturum, ders, derslik satırları kilitlenir)
+    AS-->>API: aynı ders/derslikte açık oturum yoksa active
+    API-->>O: 200 status = active, start_time
+    O->>API: POST /sessions/{id}/records {student_id, attendance_status}
+    API->>AS: record_attendance (derse kayıtlı mı? zaten kaydı var mı?)
+    AS->>DB: INSERT (UNIQUE kısıtı tekrarı engeller)
+    API-->>O: 201 created = true (tekrarında 200 created = false)
+    O->>API: PATCH /attendance/records/{id} {attendance_status, reason}
+    API->>DB: kayıt + attendance_corrections satırı
+    API-->>O: 200 correction_count = 1
+    O->>API: POST /sessions/{id}/end
+    API->>AS: end_session (kaydı olmayanlara absent / system)
+    API-->>O: 200 status = ended, marked_absent = N
+```
+
+### Canlı yüz tanıma (WebSocket)
+
+```mermaid
+sequenceDiagram
+    actor O as Öğretmen istemcisi
+    participant WS as WebSocket ucu
+    participant FE as face (YuNet + SFace)
+    participant RS as recognition_service
+    participant DB as PostgreSQL
+    O->>WS: bağlan /attendance/sessions/{id}/recognize
+    O->>WS: {"type":"auth","token":"<JWT>"} (ilk mesaj, ≤ 5 sn)
+    WS->>DB: oturum, rol, ders yetkisi, oturum aktif mi?
+    WS->>DB: galeri: derse kayıtlı + yüz kaydı aktif öğrenciler (şifre çözülür, bellekte)
+    WS-->>O: {"type":"ready", candidate_count, limits}
+    loop her kare (bir seferde tek kare, ≥ 200 ms aralık)
+        O->>WS: ikili JPEG/PNG (≤ 2 MB)
+        WS->>FE: boyut/biçim denetimi → YuNet ile yüz algılama → SFace vektörü
+        FE-->>WS: yüzler + vektörler (yalnızca bellekte)
+        WS->>RS: kosinüs benzerliği → eşik kararı
+        RS->>DB: ≥ HIGH: yoklama (face) / LOW–HIGH: aday / < LOW: hiçbir şey
+        WS-->>O: frame_result (yüz başına sonuç) veya no_face_detected / invalid_frame
+    end
+    Note over WS,FE: Kare diske, veritabanına veya loga yazılmaz.
+```
+
+### Aday onayı
+
+```mermaid
+sequenceDiagram
+    actor O as Öğretmen
+    participant API as FastAPI
+    participant RS as recognition_service
+    participant DB as PostgreSQL
+    O->>API: GET /sessions/{id}/candidates?status=pending
+    API-->>O: [{id, student, similarity, seen_count, …}]
+    O->>API: POST /sessions/{id}/candidates/{cid}/approve
+    API->>RS: approve_candidate
+    RS->>DB: oturum (paylaşımlı kilit) → aday (kilit)
+    RS->>DB: oturum aktif mi? yüz kaydı aktif mi? derse kayıtlı mı?
+    RS->>DB: yoklama (face, reviewed_by = öğretmen) + aday approved
+    API-->>O: 200 status = approved, attendance_record_id
+```
+
+## 6. Yüz tanıma hattı (özet)
+
+```mermaid
+flowchart LR
+    K["Kamera karesi<br/>(JPEG/PNG baytları)"] --> V["Denetim<br/>boyut ≤ 2 MB, çözünürlük,<br/>biçim, sıkıştırma bombası"]
+    V --> Y["YuNet<br/>yüz algılama<br/>(kutu + puan + 5 nokta)"]
+    Y --> H["Hizalama + SFace<br/>128 boyutlu yüz vektörü"]
+    H --> C["Kosinüs benzerliği<br/>galerideki öğrencilerle"]
+    C --> D{"Eşik kararı"}
+    D -- "≥ HIGH (0.50)" --> R["Yoklama yazılır<br/>(present / late)"]
+    D -- "LOW (0.363) – HIGH" --> P["Öğretmen onayına aday"]
+    D -- "< LOW" --> U["unknown_face<br/>kimlik verilmez"]
+```
+
+- **Yüz kaydı:** 3–10 örnek fotoğrafın her birinden normalize edilmiş bir SFace vektörü çıkarılır. Vektörlerin
+  listesi tek bir paket hâlinde **Fernet** (AES-128-CBC + HMAC-SHA256) ile şifrelenip
+  `face_enrollments.encrypted_face_representation` sütununa yazılır (`app/face/crypto.py`). Tanımada bir yüz,
+  öğrencinin tüm örnekleriyle karşılaştırılır ve en yüksek benzerlik kullanılır (`app/face/matcher.py`). Anahtar
+  `FACE_ENCRYPTION_KEY` ortam değişkenindedir ve veritabanında bulunmaz.
+- **Kareler:** yalnızca bellekte işlenir; diske, veritabanına veya loga yazılmaz. Cevaplarda görüntü veya vektör yer
+  almaz.
+- **Eşikler:** `LOW = 0.363` OpenCV'nin SFace örneğindeki değerdir. `HIGH = 0.50` **kalibre edilmemiş** geçici bir
+  değerdir.
