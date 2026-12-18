@@ -208,4 +208,24 @@ table.table { width: 100%; border-collapse: collapse; font-size: 15px; }
 .kiosk .panel p { margin: 0; font-size: 20px; line-height: 1.4; }
 .kiosk select { min-height: 44px; border-radius: 10px; padding: 0 12px; font: inherit; background: #22304f; color: #fff; border: 1px solid #3a4a72; }
 
+/* Canlı kamera */
+.live-cam { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.live-cam-view { position: relative; flex: 1; min-height: 300px; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #0b1224; }
+.live-cam-view video, .live-cam-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.live-cam-view video { object-fit: contain; transform: scaleX(-1); }
+.live-cam-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; color: #c9d3e8; background: #0b1224; line-height: 1.45; }
+.live-cam-msg strong { color: #fff; font-size: 18px; }
+.live-cam-msg code { background: #22304f; padding: 1px 6px; border-radius: 6px; color: #fff; }
+.live-cam-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
+.live-cam-status { flex: 1 1 200px; }
+.live-cam-bar select { min-height: 36px; border-radius: 8px; padding: 0 8px; font: inherit; max-width: 260px; }
+.live-dot { width: 10px; height: 10px; border-radius: 50%; background: #9aa6bf; flex: none; }
+.live-dot.on { background: #2fb36b; box-shadow: 0 0 0 4px rgba(47, 179, 107, .2); }
+.kiosk .live-cam { flex: 3 1 480px; }
+.kiosk .live-cam-view { min-height: 420px; }
+.kiosk .live-cam-bar { color: #a9b6d3; }
+.kiosk .live-cam-bar .btn { background: #22304f; color: #fff; border-color: #3a4a72; }
+.recent { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.recent li { display: flex; justify-content: space-between; gap: 10px; font-size: 18px; }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

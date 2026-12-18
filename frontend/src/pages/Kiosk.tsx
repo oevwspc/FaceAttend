@@ -1,17 +1,17 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "../api/client";
 import { Logo } from "../components/icons";
+import { LiveCamera, RESULT_LABEL, type RecognitionEvent } from "../components/LiveCamera";
 import { useClassrooms } from "../lib/hooks";
 import { fmtTime } from "../lib/format";
 
 const KEY = "faceattend.kiosk.classroom";
 
 /**
- * Kapıya takılan ekran. Seçilen derslikteki aktif oturumu kendisi bulur.
- * Kamera ve canlı tanıma (WebSocket: docs/websocket-protocol.md) bu sürümde bağlı değildir;
- * bağlandığında kareler bulunan oturumun /recognize ucuna gönderilecek.
+ * Kapıya takılan ekran. Seçilen derslikteki aktif oturumu kendisi bulur, cihazın kamerasını açar ve
+ * kareleri o oturumun canlı tanıma ucuna gönderir (WebSocket: docs/websocket-protocol.md).
  */
 export function KioskPage() {
   const classrooms = useClassrooms();
@@ -28,6 +28,16 @@ export function KioskPage() {
   });
   const room = classrooms.data?.find((c) => String(c.id) === roomId);
   const session = active.data?.[0];
+
+  // Son tanınanlar: aynı öğrenci-sonuç çifti 10 sn içinde tekrar listelenmez.
+  const [recent, setRecent] = useState<RecognitionEvent[]>([]);
+  const onEvent = useCallback((e: RecognitionEvent) => {
+    setRecent((list) => {
+      if (list.some((r) => r.key === e.key && e.at.getTime() - r.at.getTime() < 10_000)) return list;
+      return [e, ...list].slice(0, 6);
+    });
+  }, []);
+  useEffect(() => setRecent([]), [session?.id]);
 
   return (
     <div className="kiosk">
@@ -50,12 +60,7 @@ export function KioskPage() {
         </div>
       </header>
       <main>
-        <div className="cam" role="img" aria-label="Kamera alanı">
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 420 }}>
-            <strong style={{ fontSize: 20, color: "#fff" }}>Kamera henüz bağlı değil</strong>
-            <span>Kamera bağlandığında öğrenciler bu çerçeveye bakarak geçecek ve yoklamaları kendiliğinden alınacak.</span>
-          </div>
-        </div>
+        <LiveCamera sessionId={session?.id ?? null} onEvent={onEvent} />
         <section className="panel" aria-live="polite">
           {!roomId ? (
             <><h2>Derslik seçin</h2><p>Bu ekranın takılı olduğu dersliği yukarıdan seçin. Seçim bu cihazda hatırlanır.</p></>
@@ -63,6 +68,11 @@ export function KioskPage() {
             <>
               <h2>Yoklama açık</h2>
               <p>{session.course_code} {session.course_name}. Oturum {fmtTime(session.start_time)}'de başladı; 15 dakika sonra girenler geç sayılır.</p>
+              {recent.length > 0 && (
+                <ul className="recent" aria-label="Son tanınanlar">
+                  {recent.map((r) => <li key={r.key + r.at.getTime()}><strong>{r.name}</strong><span style={{ opacity: .8 }}>{RESULT_LABEL[r.result]}</span></li>)}
+                </ul>
+              )}
               <span style={{ marginTop: "auto", fontSize: 15, opacity: .8 }}>Şu ana kadar {session.counts.present + session.counts.late} öğrenci kaydedildi.</span>
             </>
           ) : (

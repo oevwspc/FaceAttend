@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, unwrap, type Schemas } from "../api/client";
+import { LiveCamera } from "../components/LiveCamera";
 import { Badge, Confirm, ErrorBox, Loading, Modal, PageHead, useToast } from "../components/ui";
 import { METHOD_LABEL, SESSION_CLASS, SESSION_LABEL, STATUS_CLASS, STATUS_LABEL, fmtDateTime, fmtTime, type AttendanceStatus } from "../lib/format";
 
@@ -103,9 +104,14 @@ export function SessionDetailPage() {
       />
 
       {s.status === "active" && (
-        <div className="alert info" role="status">
-          Kapı kamerası bu sürümde henüz bağlı değil. Yoklamayı aşağıdaki listeden elle alabilirsiniz; kamera bağlandığında kapıdan girenler bu listeye kendiliğinden düşecek ve liste her 5 saniyede yenilenecek.
-        </div>
+        <section className="card card-pad">
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
+            <h2>Canlı kamera</h2>
+            <span className="small muted">Tanınan öğrenciler aşağıdaki listeye kendiliğinden düşer.</span>
+          </div>
+          <LiveCamera sessionId={s.id} />
+          <p className="hint" style={{ margin: 0 }}>Bu cihazın kamerası kullanılır. Kapıdaki ekran için <Link to="/kapi">kapı ekranını</Link> açın. Görüntü kaydedilmez, yalnızca bellekte işlenir.</p>
+        </section>
       )}
       {s.status === "planned" && <div className="alert warn">Oturum planlı. Başlatmadan yoklama alınamaz.</div>}
 
