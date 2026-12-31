@@ -31,7 +31,8 @@ router = APIRouter(prefix="/api/v1/attendance", tags=["Attendance"], responses=e
 
 
 def _http_error(error: AttendanceError) -> HTTPException:
-    code = status.HTTP_409_CONFLICT if error.code == "conflict" else status.HTTP_400_BAD_REQUEST
+    codes = {"conflict": status.HTTP_409_CONFLICT, "not_found": status.HTTP_404_NOT_FOUND}
+    code = codes.get(error.code, status.HTTP_400_BAD_REQUEST)
     return HTTPException(status_code=code, detail=error.message)
 
 

@@ -26,7 +26,7 @@ class AttendanceError(Exception):
     def __init__(self, message: str, code: str):
         super().__init__(message)
         self.message = message
-        self.code = code  # "conflict" | "invalid"
+        self.code = code  # "conflict" | "invalid" | "not_found"
 
 
 @dataclass
@@ -58,15 +58,20 @@ def _lock_for_start(db: Session, session: AttendanceSession) -> None:
     Kilit sırası sabittir: oturum, ders, derslik. Oturum kilidi aynı oturumun iki kez başlatılmasını ve
     başlatılırken silinmesini önler. Ders ve derslik kilitleri, aynı ders veya derslikteki iki ayrı oturumun
     aynı anda "açık oturum yok" görüp ikisinin de başlamasını önler.
+
+    `key_share=True` (FOR NO KEY UPDATE) başlatmaları ve silmeyi bekletir ama yabancı anahtar denetimlerini
+    bekletmez. FOR UPDATE, yeni oturum ekleme ve ders/derslik silmeyle kilitlenme (deadlock) oluşturur.
     """
-    db.scalar(
+    locked = db.scalar(
         select(AttendanceSession)
         .where(AttendanceSession.id == session.id)
-        .with_for_update()
+        .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )
-    db.execute(select(Course.id).where(Course.id == session.course_id).with_for_update())
-    db.execute(select(Classroom.id).where(Classroom.id == session.classroom_id).with_for_update())
+    if locked is None:  # Kilit beklenirken oturum silinmiş.
+        raise AttendanceError("Yoklama oturumu bulunamadı.", "not_found")
+    db.execute(select(Course.id).where(Course.id == session.course_id).with_for_update(key_share=True))
+    db.execute(select(Classroom.id).where(Classroom.id == session.classroom_id).with_for_update(key_share=True))
 
 
 def start_session(db: Session, session: AttendanceSession, actor: User) -> AttendanceSession:
