@@ -2,21 +2,29 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "../api/client";
+import { LiveCamera, type LiveEvent } from "../components/LiveCamera";
 import { Logo } from "../components/icons";
 import { useClassrooms } from "../lib/hooks";
 import { fmtTime } from "../lib/format";
 
 const KEY = "faceattend.kiosk.classroom";
+/** Tanınan kişinin adı panelde bu kadar kalır. */
+const LAST_EVENT_MS = 15_000;
+const EVENT_TEXT: Record<LiveEvent["kind"], string> = {
+  recognized_and_recorded: "Yoklamanız alındı.",
+  duplicate_attendance: "Yoklamanız zaten alınmış.",
+  pending_review: "Öğretmen onayı bekleniyor.",
+};
 
 /**
- * Kapıya takılan ekran. Seçilen derslikteki aktif oturumu kendisi bulur.
- * Kamera ve canlı tanıma (WebSocket: docs/websocket-protocol.md) bu sürümde bağlı değildir;
- * bağlandığında kareler bulunan oturumun /recognize ucuna gönderilecek.
+ * Kapıya takılan ekran. Seçilen derslikteki aktif oturumu kendisi bulur ve bu cihazın kamerasını gösterir.
+ * Kamera ve canlı tanıma: components/LiveCamera.tsx.
  */
 export function KioskPage() {
   const classrooms = useClassrooms();
   const [roomId, setRoomId] = useState(() => localStorage.getItem(KEY) ?? "");
   const [now, setNow] = useState(new Date());
+  const [last, setLast] = useState<LiveEvent | null>(null);
   useEffect(() => { const t = window.setInterval(() => setNow(new Date()), 15_000); return () => window.clearInterval(t); }, []);
   useEffect(() => { if (roomId) localStorage.setItem(KEY, roomId); }, [roomId]);
 
@@ -28,6 +36,14 @@ export function KioskPage() {
   });
   const room = classrooms.data?.find((c) => String(c.id) === roomId);
   const session = active.data?.[0];
+
+  useEffect(() => {
+    if (!last) return;
+    const t = window.setTimeout(() => setLast(null), LAST_EVENT_MS);
+    return () => window.clearTimeout(t);
+  }, [last]);
+  // Önceki oturumda tanınan kişinin adı yeni oturumun ekranında kalmasın.
+  useEffect(() => setLast(null), [session?.id]);
 
   return (
     <div className="kiosk">
@@ -50,19 +66,29 @@ export function KioskPage() {
         </div>
       </header>
       <main>
-        <div className="cam" role="img" aria-label="Kamera alanı">
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 420 }}>
-            <strong style={{ fontSize: 20, color: "#fff" }}>Kamera henüz bağlı değil</strong>
-            <span>Kamera bağlandığında öğrenciler bu çerçeveye bakarak geçecek ve yoklamaları kendiliğinden alınacak.</span>
+        {session ? (
+          <div className="cam cam-live">
+            <LiveCamera key={session.id} dark sessionId={session.id} onChange={() => void active.refetch()} onEvent={setLast} />
           </div>
-        </div>
+        ) : (
+          <div className="cam" role="img" aria-label="Kamera alanı">
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, maxWidth: 420 }}>
+              <strong style={{ fontSize: 20, color: "#fff" }}>Kamera beklemede</strong>
+              <span>Bu derslikte aktif bir yoklama oturumu başladığında kamerayı buradan başlatabilirsiniz.</span>
+            </div>
+          </div>
+        )}
         <section className="panel" aria-live="polite">
           {!roomId ? (
             <><h2>Derslik seçin</h2><p>Bu ekranın takılı olduğu dersliği yukarıdan seçin. Seçim bu cihazda hatırlanır.</p></>
           ) : session ? (
             <>
-              <h2>Yoklama açık</h2>
-              <p>{session.course_code} {session.course_name}. Oturum {fmtTime(session.start_time)}'de başladı; 15 dakika sonra girenler geç sayılır.</p>
+              <h2>{last ? last.name : "Yoklama açık"}</h2>
+              <p>
+                {last
+                  ? EVENT_TEXT[last.kind]
+                  : `${session.course_code} ${session.course_name}. Oturum ${fmtTime(session.start_time)}'de başladı; 15 dakika sonra girenler geç sayılır.`}
+              </p>
               <span style={{ marginTop: "auto", fontSize: 15, opacity: .8 }}>Şu ana kadar {session.counts.present + session.counts.late} öğrenci kaydedildi.</span>
             </>
           ) : (

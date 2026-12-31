@@ -29,6 +29,17 @@ const auth: Middleware = {
   },
 };
 
+/**
+ * WebSocket adresi. Varsayılan olarak sayfanın kendi adresi kullanılır; geliştirmede Vite /api isteklerini
+ * (WebSocket dahil) API'ye yönlendirir. Gerekirse VITE_WS_BASE_URL ile değiştirilebilir (ör. ws://127.0.0.1:8001).
+ */
+export function wsUrl(path: string): string {
+  const base = (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(/\/$/, "");
+  if (base) return base + path;
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${protocol}//${window.location.host}${path}`;
+}
+
 /** OpenAPI şemasından üretilmiş tiplerle çalışan istemci. Şema: `npm run api:types`. */
 export const api = createClient<paths>({ baseUrl: "" });
 api.use(auth);
