@@ -32,10 +32,14 @@ const auth: Middleware = {
 /**
  * WebSocket adresi. Varsayılan olarak sayfanın kendi adresi kullanılır; geliştirmede Vite /api isteklerini
  * (WebSocket dahil) API'ye yönlendirir. Gerekirse VITE_WS_BASE_URL ile değiştirilebilir (ör. ws://127.0.0.1:8001).
+ * VITE_WS_BASE_URL geçerli bir ws:// veya wss:// adresi değilse null döner.
  */
-export function wsUrl(path: string): string {
-  const base = (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(/\/$/, "");
-  if (base) return base + path;
+export function wsUrl(path: string, configured = import.meta.env.VITE_WS_BASE_URL as string | undefined): string | null {
+  const base = configured?.trim().replace(/\/$/, "");
+  if (base) {
+    if (!/^wss?:\/\//i.test(base) || !URL.canParse(base)) return null;
+    return base + path;
+  }
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${protocol}//${window.location.host}${path}`;
 }

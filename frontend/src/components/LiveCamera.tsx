@@ -33,7 +33,7 @@ type ServerMessage =
   | { type: "session_closed"; message: string }
   | { type: "error"; code: string; message: string };
 
-export interface LiveEvent { id: number; at: Date; kind: Exclude<FaceResult, "unknown_face">; name: string; status?: AttendanceStatus }
+export interface LiveEvent { id: number; at: Date; kind: Exclude<FaceResult, "unknown_face">; studentId: number; name: string; status?: AttendanceStatus }
 
 /** preview: kamera açık, gönderim kapalı. connecting: kamera açık, sunucuya (yeniden) bağlanılıyor. */
 type Phase = "idle" | "starting" | "preview" | "connecting" | "live" | "stopped";
@@ -46,6 +46,12 @@ const EVENT_REPEAT_MS = 10_000;
 /** Yeniden bağlanma beklemesi her başarısız denemede ikiye katlanır. */
 const RECONNECT_FIRST_MS = 1000;
 const RECONNECT_MAX_MS = 15_000;
+/** Arada hiç başarılı kare sonucu gelmeden bu kadar deneme yapılırsa vazgeçilir ve kamera bırakılır (yaklaşık 2 dk). */
+const RECONNECT_LIMIT = 10;
+/** Bağlantı isteğine veya gönderilen kareye bu sürede cevap gelmezse bağlantı kopmuş sayılır. */
+const RESPONSE_TIMEOUT_MS = 15_000;
+/** Zaman aşımında istemcinin kullandığı kapanış kodu; sunucunun kodlarıyla çakışmaz. */
+const CLOSE_TIMEOUT = 4000;
 const DEVICE_KEY = "faceattend.camera";
 
 /** Yeniden denemenin sonucu değiştirmeyeceği kapanış kodları. Diğerlerinde yeniden bağlanılır. */
@@ -89,6 +95,9 @@ function openCamera(deviceId: string): Promise<MediaStream> {
   });
 }
 
+const recognizeUrl = (sessionId: number) => wsUrl(`/api/v1/attendance/sessions/${sessionId}/recognize`);
+const INVALID_URL = "Tanıma sunucusunun adresi geçersiz. Sistem yöneticinize başvurun (VITE_WS_BASE_URL ayarı ws:// veya wss:// ile başlamalıdır).";
+
 const release = (stream: MediaStream | null) => stream?.getTracks().forEach((t) => t.stop());
 
 export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recognition = LIVE_RECOGNITION }: {
@@ -108,6 +117,8 @@ export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recogni
   const wsRef = useRef<WebSocket | null>(null);
   const frameTimer = useRef<number | undefined>(undefined);
   const reconnectTimer = useRef<number | undefined>(undefined);
+  const responseTimer = useRef<number | undefined>(undefined);
+  /** Son başarılı kare sonucundan beri yapılan yeniden bağlanma denemeleri. */
   const attempts = useRef(0);
   const limitsRef = useRef<Limits | null>(null);
   const sentAtRef = useRef(0);
@@ -142,6 +153,7 @@ export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recogni
   const teardown = useCallback(() => {
     window.clearTimeout(frameTimer.current);
     window.clearTimeout(reconnectTimer.current);
+    window.clearTimeout(responseTimer.current);
     const ws = wsRef.current;
     wsRef.current = null; // önce bırakılır: bu soketten sonra gelen olaylar yok sayılır
     if (ws && ws.readyState <= WebSocket.OPEN) ws.close(1000);
@@ -160,6 +172,19 @@ export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recogni
   useEffect(() => teardown, [teardown]);
 
   // --- kareler ---
+
+  /** Sunucudan cevap beklemeye başlar. Süre dolarsa bağlantı, kopmuş gibi ele alınır (bkz. ws.onclose). */
+  const awaitResponse = useCallback((ws: WebSocket) => {
+    window.clearTimeout(responseTimer.current);
+    responseTimer.current = window.setTimeout(() => {
+      if (wsRef.current !== ws) return;
+      const lost = new CloseEvent("close", { code: CLOSE_TIMEOUT });
+      const onclose = ws.onclose;
+      ws.close(CLOSE_TIMEOUT);
+      // Karşı taraf cevap vermiyorsa tarayıcının kendi close olayı gecikebilir; beklemeden işlenir.
+      onclose?.call(ws, lost);
+    }, RESPONSE_TIMEOUT_MS);
+  }, []);
 
   const sendFrame = useCallback(() => {
     const ws = wsRef.current;
@@ -184,10 +209,14 @@ export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recogni
       }
       sentAtRef.current = performance.now();
       ws.send(blob);
+      awaitResponse(ws);
     }, "image/jpeg", 0.8);
-  }, []);
+  }, [awaitResponse]);
 
+  /** Karenin cevabı geldi: beklemeyi bitirir ve sıradaki kareyi zamanlar. */
   const scheduleNext = useCallback(() => {
+    window.clearTimeout(responseTimer.current);
+    window.clearTimeout(frameTimer.current);
     const interval = Math.max(TARGET_INTERVAL_MS, limitsRef.current?.min_frame_interval_ms ?? 0);
     const wait = Math.max(0, interval - (performance.now() - sentAtRef.current));
     frameTimer.current = window.setTimeout(sendFrame, wait);
@@ -202,8 +231,10 @@ export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recogni
       const key = `${f.result}:${f.student.id}`;
       if (now - (lastEventRef.current.get(key) ?? 0) < EVENT_REPEAT_MS) continue;
       lastEventRef.current.set(key, now);
+      // Kaydı yeni yazılan öğrenci sonraki karede "zaten kayıtlı" döner; başarı mesajının yerini almasın.
+      if (f.result === "recognized_and_recorded") lastEventRef.current.set(`duplicate_attendance:${f.student.id}`, now);
       if (f.result !== "duplicate_attendance") changed = true;
-      fresh.push({ id: ++eventId.current, at: new Date(), kind: f.result, name: f.student.full_name, status: f.attendance_status });
+      fresh.push({ id: ++eventId.current, at: new Date(), kind: f.result, studentId: f.student.id, name: f.student.full_name, status: f.attendance_status });
     }
     if (fresh.length) {
       setEvents((prev) => [...[...fresh].reverse(), ...prev].slice(0, 8));
@@ -223,20 +254,21 @@ export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recogni
     }
     switch (msg.type) {
       case "ready":
-        attempts.current = 0;
+        window.clearTimeout(responseTimer.current);
         limitsRef.current = msg.limits;
         setCandidates(msg.candidate_count);
-        setNote(null);
         setPhase("live");
         sendFrame();
         return;
       case "frame_result":
+        attempts.current = 0; // yalnızca işlenmiş bir kare bağlantının sağlıklı olduğunu gösterir ("ready" yetmez)
         setNote(null);
         setOverlay({ size: msg.frame_size, faces: msg.faces });
         record(msg.faces);
         scheduleNext();
         return;
       case "no_face_detected":
+        attempts.current = 0;
         setNote(null);
         setOverlay({ size: msg.frame_size, faces: [] });
         scheduleNext();
@@ -265,9 +297,17 @@ export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recogni
   const connect = useCallback(() => {
     const token = tokenStore.get();
     if (!token) return stop("Oturumunuz bulunamadı. Lütfen tekrar giriş yapın.");
+    const url = recognizeUrl(sessionId);
+    if (!url) return stop(INVALID_URL);
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      return stop(INVALID_URL); // ör. HTTPS sayfasında ws:// adresi
+    }
     setPhase("connecting");
-    const ws = new WebSocket(wsUrl(`/api/v1/attendance/sessions/${sessionId}/recognize`));
     wsRef.current = ws;
+    awaitResponse(ws);
     ws.onopen = () => { if (wsRef.current === ws) ws.send(JSON.stringify({ type: "auth", token })); };
     ws.onmessage = (event) => { if (wsRef.current === ws) handleMessage(event); };
     ws.onclose = (event) => {
@@ -278,13 +318,16 @@ export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recogni
       wsRef.current = null;
       limitsRef.current = null;
       window.clearTimeout(frameTimer.current);
+      window.clearTimeout(responseTimer.current);
+      if (attempts.current >= RECONNECT_LIMIT) return stop("Tanıma sunucusuna bağlanılamadı. Kamera kapatıldı; sunucuyu denetleyip yeniden başlatın.");
       setOverlay(null);
       setPhase("connecting");
-      setNote("Sunucu bağlantısı kurulamadı; yeniden deneniyor.");
       const wait = Math.min(RECONNECT_MAX_MS, RECONNECT_FIRST_MS * 2 ** attempts.current++);
+      setNote(`Sunucuya ulaşılamıyor veya cevap gelmiyor; yeniden deneniyor (${attempts.current}/${RECONNECT_LIMIT}).`);
+      window.clearTimeout(reconnectTimer.current);
       reconnectTimer.current = window.setTimeout(connect, wait);
     };
-  }, [handleMessage, sessionId, stop]);
+  }, [awaitResponse, handleMessage, sessionId, stop]);
 
   // --- kamera ---
 
@@ -333,10 +376,13 @@ export function LiveCamera({ sessionId, onChange, onEvent, dark = false, recogni
     setNote(null);
     setEvents([]);
     setCandidates(null);
-    lastEventRef.current.clear();
     attempts.current = 0;
     if (!navigator.mediaDevices?.getUserMedia) {
       setMessage("Tarayıcı bu adreste kameraya izin vermiyor. Sayfayı http://localhost üzerinden veya HTTPS ile açın.");
+      return;
+    }
+    if (recognition && !recognizeUrl(sessionId)) {
+      setMessage(INVALID_URL); // kamera hiç açılmaz
       return;
     }
     setPhase("starting");

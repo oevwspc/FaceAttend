@@ -21,11 +21,16 @@ Vite, `/api` isteklerini (WebSocket dahil) API'ye yönlendirir; bu yüzden backe
 | Komut | API |
 | --- | --- |
 | `npm run dev` | geliştirme API'si `http://localhost:8000` |
-| `npm run dev:demo` | demo API'si `http://127.0.0.1:8001` (demo betiği PR #10 ile gelir) |
+| `npm run dev:demo` | demo API'si `http://127.0.0.1:8001` (bu portta ayrıca çalıştırdığınız ikinci bir API) |
+
+API'nin nasıl başlatılacağı ana [README](../README.md#hızlı-başlangıç-windows--docker-desktop) içindedir.
 
 Başka bir adres için `VITE_API_PROXY` ortam değişkenini verin (ör. `http://192.168.1.10:8000`) veya
 `frontend/.env.local` dosyasına yazın (git'e girmez). WebSocket adresi varsayılan olarak sayfanın kendi adresidir;
-gerekirse `VITE_WS_BASE_URL` ile değiştirilir.
+gerekirse `VITE_WS_BASE_URL` ile değiştirilir (`ws://` veya `wss://` ile başlamalıdır).
+
+> **Uyarı:** `VITE_` ile başlayan değişkenler derlenen istemci koduna gömülür ve siteyi açan herkes tarafından
+> okunabilir. Bu değişkenlere asla parola, anahtar, token veya başka bir gizli bilgi yazmayın.
 
 ## Komutlar
 
@@ -61,11 +66,18 @@ olduğunu denetleyin. İstemci `openapi-fetch` kullanır; yollar ve gövdeler bu
 - **Açılma ve kapanma:** Kamera yalnızca **Kamerayı başlat** düğmesiyle açılır. Durdurunca, oturum kapanınca, kalıcı
   hatada ve sayfadan çıkınca bırakılır. Birden fazla kamera varsa seçilebilir; seçim bu cihazda hatırlanır.
 - **Varsayılan: yalnızca önizleme.** Kareler sunucuya gönderilmez ve yoklama alınmaz.
-- **Canlı tanıma (varsayılan olarak kapalı):** `VITE_LIVE_RECOGNITION=true` verilirse (ör. `frontend/.env.local`)
-  kareler `docs/websocket-protocol.md` içindeki WebSocket'e gönderilir:
+- **Oturum bitince:** Oturum başka bir cihazdan bitirilse de kamera kapanır. Durum, oturum ekranında 5 sn'de, kapı
+  ekranında 10 sn'de bir ve sekmeye dönülünce hemen yenilenir. Geçici bir ağ hatası kamerayı kapatmaz.
+- **Arka plandaki sekme:** Başka sekmeye geçmek kamerayı kapatmaz. Durum sorgusu sürer, ama tarayıcı bunu
+  seyrekleştirebilir. Kapanan kamera kendiliğinden yeniden açılmaz.
+- **Canlı tanıma (varsayılan olarak kapalı, Faz 6'da doğrulanacak):** Yalnızca yerel geliştirmede denemek için
+  `frontend/.env.development.local` dosyasına `VITE_LIVE_RECOGNITION=true` yazın. Bu dosya git'e girmez ve
+  `npm run build` tarafından okunmaz; `.env.local` ise üretim derlemesine de girer, bu ayar için kullanmayın.
+  Açıkken kareler [WebSocket protokolüyle](../docs/websocket-protocol.md) sunucuya gönderilir:
   - Token URL'de değil, ilk mesajda gönderilir. Aynı anda tek kare işlenir, saniyede en fazla 2 kare gönderilir.
   - Kareler tarayıcı deposuna yazılmaz. Yoklama kararını sunucu verir.
-  - Bağlantı koparsa artan aralıklarla (en fazla 15 sn) yeniden bağlanılır. Yetki, oturum veya model hatasında durur.
+  - Bağlantı koparsa veya 15 sn cevap gelmezse artan aralıklarla (en fazla 15 sn) yeniden bağlanılır. Arka arkaya 10
+    başarısız denemeden sonra vazgeçilir ve kamera kapanır. Yetki, oturum veya model hatasında hemen durur.
 - **Gereksinimler:** kamera izni ve güvenli bir adres (`localhost` veya HTTPS).
 - **Sınırlılıklar:** Gerçek bir yüzle uçtan uca tanıma doğrulanmadı. Canlılık tespiti yoktur; öğretmen gözetiminde
   kullanılmalıdır.

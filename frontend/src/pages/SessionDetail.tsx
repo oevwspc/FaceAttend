@@ -1,13 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, unwrap, type Schemas } from "../api/client";
+import { ApiError, api, unwrap, type Schemas } from "../api/client";
 import { LiveCamera } from "../components/LiveCamera";
 import { Badge, Confirm, ErrorBox, Loading, Modal, PageHead, useToast } from "../components/ui";
 import { METHOD_LABEL, SESSION_CLASS, SESSION_LABEL, STATUS_CLASS, STATUS_LABEL, fmtDateTime, fmtTime, type AttendanceStatus } from "../lib/format";
 
 type Roster = Schemas["RosterEntry"];
 type RosterFilter = "all" | "none" | AttendanceStatus;
+const LIVE_REFRESH_MS = 5000;
 
 export function SessionDetailPage() {
   const id = Number(useParams().id);
@@ -21,7 +22,12 @@ export function SessionDetailPage() {
 
   const session = useQuery({
     queryKey: ["session", id],
-    queryFn: () => unwrap(api.GET("/api/v1/attendance/sessions/{session_id}", { params: { path: { session_id: id } } })),
+    queryFn: ({ signal }) => unwrap(api.GET("/api/v1/attendance/sessions/{session_id}", { params: { path: { session_id: id } }, signal })),
+    // Oturum başka bir cihazdan bitirilebilir. Aktifken durum izlenir ki kamera açık kalmasın; sekme arka plandayken de
+    // sürer (tarayıcı seyrekleştirebilir) ve sekmeye dönülünce hemen yenilenir. Oturum bitince sorgu durur.
+    refetchInterval: (q) => (q.state.data?.status === "active" ? LIVE_REFRESH_MS : false),
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: (q) => (q.state.data?.status === "active" ? "always" : false),
   });
   const live = session.data?.status === "active";
   const roster = useQuery({
@@ -44,6 +50,16 @@ export function SessionDetailPage() {
     void qc.invalidateQueries({ queryKey: ["sessions"] });
     void qc.invalidateQueries({ queryKey: ["dashboard"] });
   };
+
+  // Oturum bu sayfa açıkken bittiyse (başka cihazdan da olabilir) listeler son hâline getirilir: "yok" kayıtları, düşen adaylar.
+  const wasLive = useRef(false);
+  useEffect(() => {
+    if (wasLive.current && session.data?.status === "ended") {
+      void qc.invalidateQueries({ queryKey: ["roster", id] });
+      void qc.invalidateQueries({ queryKey: ["candidates", id] });
+    }
+    wasLive.current = live;
+  }, [id, live, qc, session.data?.status]);
 
   const start = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/attendance/sessions/{session_id}/start", { params: { path: { session_id: id } } })),
@@ -79,7 +95,10 @@ export function SessionDetailPage() {
   const shown = (roster.data ?? []).filter((r) => filter === "all" || (filter === "none" ? !r.record : r.record?.attendance_status === filter));
 
   if (session.isLoading) return <Loading />;
-  if (session.error || !session.data) return <ErrorBox error={session.error} />;
+  // Geçici bir yenileme hatası oturumun bittiği anlamına gelmez: eldeki veri ve kamera korunur. Kayıt silinmişse
+  // veya yetki kalkmışsa ekran (ve kamera) kapanır.
+  const denied = session.error instanceof ApiError && [403, 404].includes(session.error.status);
+  if (!session.data || denied) return <ErrorBox error={session.error} />;
   const s = session.data;
   const pending = candidates.data ?? [];
 
@@ -103,6 +122,7 @@ export function SessionDetailPage() {
         }
       />
 
+      {session.error && <div className="alert warn" role="status">Oturumun durumu yenilenemedi; yeniden deneniyor. Ekrandaki bilgiler güncel olmayabilir.</div>}
       {s.status === "active" && (
         <section className="card card-pad" aria-label="Kamera">
           <h2>Kamera</h2>

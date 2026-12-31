@@ -8,8 +8,10 @@ import { useClassrooms } from "../lib/hooks";
 import { fmtTime } from "../lib/format";
 
 const KEY = "faceattend.kiosk.classroom";
-/** Tanınan kişinin adı panelde bu kadar kalır. */
-const LAST_EVENT_MS = 15_000;
+/** Tanınan kişinin mesajı panelde bu kadar kalır. */
+const EVENT_MS = 10_000;
+/** Aynı anda gösterilen en fazla kişi. */
+const EVENT_LIMIT = 4;
 const EVENT_TEXT: Record<LiveEvent["kind"], string> = {
   recognized_and_recorded: "Yoklamanız alındı.",
   duplicate_attendance: "Yoklamanız zaten alınmış.",
@@ -24,7 +26,8 @@ export function KioskPage() {
   const classrooms = useClassrooms();
   const [roomId, setRoomId] = useState(() => localStorage.getItem(KEY) ?? "");
   const [now, setNow] = useState(new Date());
-  const [last, setLast] = useState<LiveEvent | null>(null);
+  /** Yeniden eskiye son tanınanlar; her öğrenci en fazla bir kez. */
+  const [recent, setRecent] = useState<LiveEvent[]>([]);
   useEffect(() => { const t = window.setInterval(() => setNow(new Date()), 15_000); return () => window.clearInterval(t); }, []);
   useEffect(() => { if (roomId) localStorage.setItem(KEY, roomId); }, [roomId]);
 
@@ -33,17 +36,24 @@ export function KioskPage() {
     queryKey: ["kiosk-session", roomId],
     queryFn: () => unwrap(api.GET("/api/v1/attendance/sessions", { params: { query: { classroom_id: Number(roomId), status: "active", limit: 1 } } })),
     refetchInterval: 10_000,
+    // Oturum bitince kamera kapanabilsin diye sekme arka plandayken de sürer ve sekmeye dönülünce hemen yenilenir.
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: "always",
   });
   const room = classrooms.data?.find((c) => String(c.id) === roomId);
   const session = active.data?.[0];
 
   useEffect(() => {
-    if (!last) return;
-    const t = window.setTimeout(() => setLast(null), LAST_EVENT_MS);
+    const oldest = recent.at(-1);
+    if (!oldest) return;
+    const t = window.setTimeout(
+      () => setRecent((list) => list.filter((e) => Date.now() - e.at.getTime() < EVENT_MS)),
+      Math.max(0, oldest.at.getTime() + EVENT_MS - Date.now()),
+    );
     return () => window.clearTimeout(t);
-  }, [last]);
+  }, [recent]);
   // Önceki oturumda tanınan kişinin adı yeni oturumun ekranında kalmasın.
-  useEffect(() => setLast(null), [session?.id]);
+  useEffect(() => setRecent([]), [session?.id]);
 
   return (
     <div className="kiosk">
@@ -68,7 +78,7 @@ export function KioskPage() {
       <main>
         {session ? (
           <div className="cam cam-live">
-            <LiveCamera key={session.id} dark sessionId={session.id} onChange={() => void active.refetch()} onEvent={setLast} />
+            <LiveCamera key={session.id} dark sessionId={session.id} onChange={() => void active.refetch()} onEvent={(e) => setRecent((list) => [e, ...list.filter((r) => r.studentId !== e.studentId)].slice(0, EVENT_LIMIT))} />
           </div>
         ) : (
           <div className="cam" role="img" aria-label="Kamera alanı">
@@ -83,12 +93,17 @@ export function KioskPage() {
             <><h2>Derslik seçin</h2><p>Bu ekranın takılı olduğu dersliği yukarıdan seçin. Seçim bu cihazda hatırlanır.</p></>
           ) : session ? (
             <>
-              <h2>{last ? last.name : "Yoklama açık"}</h2>
-              <p>
-                {last
-                  ? EVENT_TEXT[last.kind]
-                  : `${session.course_code} ${session.course_name}. Oturum ${fmtTime(session.start_time)}'de başladı; 15 dakika sonra girenler geç sayılır.`}
-              </p>
+              {recent.length > 0 ? recent.map((e) => (
+                <div key={e.studentId}>
+                  <h2>{e.name}</h2>
+                  <p>{EVENT_TEXT[e.kind]}</p>
+                </div>
+              )) : (
+                <>
+                  <h2>Yoklama açık</h2>
+                  <p>{session.course_code} {session.course_name}. Oturum {fmtTime(session.start_time)}'de başladı; 15 dakika sonra girenler geç sayılır.</p>
+                </>
+              )}
               <span style={{ marginTop: "auto", fontSize: 15, opacity: .8 }}>Şu ana kadar {session.counts.present + session.counts.late} öğrenci kaydedildi.</span>
             </>
           ) : (
