@@ -57,7 +57,8 @@ class Gallery:
             return None
         scores = self.matrix @ np.asarray(embedding, dtype=np.float32).ravel()
         index = int(np.argmax(scores))  # öğrencinin en iyi örneği aynı zamanda genel en iyidir
-        return int(self.owners[index]), float(scores[index])
+        # float32 yuvarlaması puanı 1'in çok az üstüne çıkarabilir; veritabanı 0-1 aralığını zorunlu tutar.
+        return int(self.owners[index]), min(float(scores[index]), 1.0)
 
 
 def decide(similarity: float, low: float, high: float) -> Decision:

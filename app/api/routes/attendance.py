@@ -172,7 +172,7 @@ def start_session(session_id: int, user: CurrentUser, db: DbSession):
 )
 def end_session(session_id: int, user: CurrentUser, db: DbSession, mark_absent: bool = True, force: bool = False):
     session = _get_session(db, user, session_id, manage=True)
-    # Oturum satırı kilitlenir: işlenmekte olan yüz tanıma / aday onayı işlemleri (paylaşımlı kilit alırlar)
+    # Oturum satırı kilitlenir: işlenmekte olan yüz tanıma / aday onayı işlemleri (aynı satırı kilitlerler)
     # bitene kadar beklenir; böylece onların açtığı adaylar sayılır ve bitmiş oturuma kayıt düşmez.
     recognition_service.lock_session(db, session.id)
     pending = recognition_service.count_pending(db, session.id)
@@ -299,9 +299,9 @@ def create_record(session_id: int, payload: RecordCreate, user: CurrentUser, db:
     session = _get_session(db, user, session_id, manage=True)
     if db.get(Student, payload.student_id) is None:
         raise not_found("Öğrenci")
-    # Yüz tanıma ve aday onayıyla aynı kilit (oturum satırı, paylaşımlı): bitirme sürerken beklenir ve oturumun
-    # güncel durumu okunur. Kilit alınmazsa bitirmenin "devamsız" kayıtlarıyla kilitlenme (deadlock) oluşur.
-    recognition_service.lock_session(db, session.id, shared=True)
+    # Oturum satırı kilitlenir: bitirme, yüz tanıma veya aday onayı sürerken beklenir ve güncel durum okunur.
+    # Böylece bitirmenin "devamsız" kayıtlarıyla kilitlenme (deadlock) oluşmaz ve o anda açılan aday da görülür.
+    recognition_service.lock_session(db, session.id)
     try:
         result = attendance_service.record_attendance(
             db,
@@ -311,9 +311,13 @@ def create_record(session_id: int, payload: RecordCreate, user: CurrentUser, db:
             RecognitionMethod.MANUAL,
             user,
             allow_ended=True,
+            commit=False,
         )
     except AttendanceError as error:
         raise _http_error(error) from None
+    # Kaydı olan öğrencinin adayı beklemede kalmaz; aksi halde oturum bitirilemez (409).
+    recognition_service.supersede_pending(db, session.id, payload.student_id, result.record.id, decided_by=user.id)
+    db.commit()
     if not result.created:
         response.status_code = status.HTTP_200_OK
     db.refresh(result.record)

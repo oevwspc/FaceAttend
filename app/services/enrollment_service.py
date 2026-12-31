@@ -6,6 +6,7 @@ Görüntüler yalnızca bellekte işlenir; şifreli vektörler dışında hiçbi
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -20,6 +21,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.services import audit_service
 
+ALREADY_ENROLLED_MESSAGE = "Bu öğrencinin zaten bir yüz kaydı var."
 UNDECRYPTABLE_MESSAGE = "Mevcut yüz verisi çözülemedi (şifreleme anahtarı değişmiş olabilir); kaydı silip yeniden oluşturun."
 
 
@@ -35,17 +37,25 @@ def get_enrollment(db: Session, student_id: int) -> FaceEnrollment | None:
 
 
 def create(db: Session, student: Student, actor: User) -> FaceEnrollment:
-    if get_enrollment(db, student.id) is not None:
-        raise EnrollmentError("Bu öğrencinin zaten bir yüz kaydı var.", 409)
+    student_id = student.id
+    if get_enrollment(db, student_id) is not None:
+        raise EnrollmentError(ALREADY_ENROLLED_MESSAGE, 409)
     enrollment = FaceEnrollment(
-        student_id=student.id,
+        student_id=student_id,
         enrollment_status=FaceEnrollmentStatus.PENDING,
         sample_count=0,
         consent_given_at=datetime.now(UTC),
         consent_recorded_by=actor.id,
     )
     db.add(enrollment)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Aynı anda gelen iki istek: veritabanının UNIQUE kısıtı ikincisini durdurur.
+        db.rollback()
+        if get_enrollment(db, student_id) is None:
+            raise
+        raise EnrollmentError(ALREADY_ENROLLED_MESSAGE, 409) from None
     audit_service.record(db, actor, "created", "face_enrollment", enrollment.id, "Yüz kaydı oluşturuldu (rıza alındı)")
     db.commit()
     db.refresh(enrollment)
