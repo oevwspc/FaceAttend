@@ -5,7 +5,7 @@
 - Öğrenci: yalnızca kendi profilini ve kayıtlı olduğu dersleri görür.
 """
 
-from sqlalchemy import Select, exists, select
+from sqlalchemy import ColumnElement, Select, exists, false, select
 from sqlalchemy.orm import Session
 
 from app.models.course import Course, CourseEnrollment
@@ -22,11 +22,20 @@ def student_id_of(user: User) -> int | None:
     return user.student_profile.id if user.student_profile else None
 
 
+def _taught_by(user: User) -> ColumnElement[bool]:
+    """Ders bu öğretmene mi atanmış? Öğretmen profili olmayan hesap hiçbir dersle eşleşmez.
+
+    Profil yokken `teacher_id == None` karşılaştırması `IS NULL` üretir ve öğretmeni atanmamış tüm dersleri açar.
+    """
+    teacher_id = teacher_id_of(user)
+    return false() if teacher_id is None else Course.teacher_id == teacher_id
+
+
 def filter_courses(statement: Select, user: User) -> Select:
     if user.role == UserRole.ADMIN:
         return statement
     if user.role == UserRole.TEACHER:
-        return statement.where(Course.teacher_id == teacher_id_of(user))
+        return statement.where(_taught_by(user))
     # IN alt sorgusu kullanılır: dış sorgu bu tablolarla zaten birleştirilmiş olsa da doğru çalışır.
     return statement.where(
         Course.id.in_(select(CourseEnrollment.course_id).where(CourseEnrollment.student_id == student_id_of(user)))
@@ -61,7 +70,7 @@ def filter_students(statement: Select, user: User) -> Select:
             Student.id.in_(
                 select(CourseEnrollment.student_id)
                 .join(Course, Course.id == CourseEnrollment.course_id)
-                .where(Course.teacher_id == teacher_id_of(user))
+                .where(_taught_by(user))
             )
         )
     return statement.where(Student.id == student_id_of(user))
