@@ -31,7 +31,8 @@ router = APIRouter(prefix="/api/v1/attendance", tags=["Attendance"], responses=e
 
 
 def _http_error(error: AttendanceError) -> HTTPException:
-    code = status.HTTP_409_CONFLICT if error.code == "conflict" else status.HTTP_400_BAD_REQUEST
+    codes = {"conflict": status.HTTP_409_CONFLICT, "not_found": status.HTTP_404_NOT_FOUND}
+    code = codes.get(error.code, status.HTTP_400_BAD_REQUEST)
     return HTTPException(status_code=code, detail=error.message)
 
 
@@ -198,6 +199,8 @@ def end_session(session_id: int, user: CurrentUser, db: DbSession, mark_absent: 
 )
 def delete_session(session_id: int, user: CurrentUser, db: DbSession):
     session = _get_session(db, user, session_id, manage=True)
+    # Oturum satırı kilitlenir ve durumu yeniden okunur: aynı anda başlatılmakta olan oturum silinmez.
+    recognition_service.lock_session(db, session.id)
     if session.status != AttendanceSessionStatus.PLANNED:
         raise HTTPException(status_code=409, detail="Başlatılmış bir oturum silinemez.")
     audit_service.record(db, user, "deleted", "attendance_session", session.id, "Planlanmış yoklama oturumu silindi")
@@ -296,6 +299,9 @@ def create_record(session_id: int, payload: RecordCreate, user: CurrentUser, db:
     session = _get_session(db, user, session_id, manage=True)
     if db.get(Student, payload.student_id) is None:
         raise not_found("Öğrenci")
+    # Yüz tanıma ve aday onayıyla aynı kilit (oturum satırı, paylaşımlı): bitirme sürerken beklenir ve oturumun
+    # güncel durumu okunur. Kilit alınmazsa bitirmenin "devamsız" kayıtlarıyla kilitlenme (deadlock) oluşur.
+    recognition_service.lock_session(db, session.id, shared=True)
     try:
         result = attendance_service.record_attendance(
             db,

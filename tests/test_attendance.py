@@ -1,12 +1,14 @@
+import threading
 from datetime import timedelta
 
 import pytest
 
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from app.models import AttendanceRecord, AttendanceSession, AuditLog
 from app.models.enums import AttendanceSessionStatus, AttendanceStatus, RecognitionMethod
-from app.services import attendance_service
+from app.database.connection import SessionLocal, engine
+from app.services import attendance_service, recognition_service
 
 
 @pytest.fixture
@@ -376,3 +378,231 @@ def test_reviewed_by_is_written_for_face_records(db, setup):
         reviewed_by=teacher_user_id,
     )
     assert result.record.reviewed_by == teacher_user_id
+
+
+# --- Oturum yaşam döngüsünde eşzamanlılık ----------------------------------------
+# Bu testler yarışı zamanlamaya bırakmaz: bir işlem kilitliyken ötekinin gerçekten beklediğini doğrular.
+
+
+def _in_thread(fn, register=None):
+    """fn'i ayrı iş parçacığında çalıştırır; sonucu result["value"] içine yazar."""
+    result = {}
+    thread = threading.Thread(target=lambda: result.__setitem__("value", fn()))
+    if register is not None:
+        register(thread)
+    thread.start()
+    return thread, result
+
+
+def _still_waiting(thread, seconds: float = 0.7) -> bool:
+    thread.join(seconds)
+    return thread.is_alive()
+
+
+@pytest.fixture
+def paused_start(monkeypatch):
+    """İlk start_session çağrısını commit'ten hemen önce (start_time atanırken) durdurur.
+
+    TestClient uç noktaları kendi iş parçacıklarında çalıştırdığı için iş parçacığına göre değil,
+    ilk çağrıya göre durdurulur. Sonraki çağrılar beklemez.
+    """
+    gate, reached, guard, calls = threading.Event(), threading.Event(), threading.Lock(), []
+    original_now = attendance_service.now
+
+    def now():
+        with guard:
+            first = not calls
+            calls.append(1)
+        if first:
+            reached.set()
+            assert gate.wait(15), "kapı açılmadı"
+        return original_now()
+
+    monkeypatch.setattr(attendance_service, "now", now)
+    yield {"gate": gate, "reached": reached}
+    gate.set()
+
+
+def _post(client, path, headers, payload=None):
+    response = client.post(path, json=payload, headers=headers)
+    assert response.status_code in (200, 201), response.text
+    return response.json()
+
+
+@pytest.mark.parametrize("conflict", ["same_session", "same_course", "same_classroom"])
+def test_concurrent_starts_leave_a_single_active_session(client, db, setup, paused_start, conflict):
+    h, admin = setup["teacher_headers"], setup["admin_headers"]
+    first = create_session(client, setup)
+    if conflict == "same_session":
+        second = first
+    elif conflict == "same_course":
+        room = _post(client, "/api/v1/classrooms", admin, {"classroom_name": "B-202", "capacity": 30})
+        second = _post(
+            client, "/api/v1/attendance/sessions", h, {"course_id": setup["course"]["id"], "classroom_id": room["id"]}
+        )
+    else:
+        teacher_id = client.get(f"/api/v1/courses/{setup['course']['id']}", headers=admin).json()["teacher_id"]
+        course = _post(
+            client, "/api/v1/courses", admin, {"course_name": "İşletim", "course_code": "BIL302", "teacher_id": teacher_id}
+        )
+        second = _post(
+            client, "/api/v1/attendance/sessions", h, {"course_id": course["id"], "classroom_id": setup["room"]["id"]}
+        )
+
+    def start_url(session):
+        return f"/api/v1/attendance/sessions/{session['id']}/start"
+
+    first_thread, first_result = _in_thread(
+        lambda: client.post(start_url(first), headers=h)
+    )
+    assert paused_start["reached"].wait(10)
+    second_thread, second_result = _in_thread(lambda: client.post(start_url(second), headers=h))
+    try:
+        assert _still_waiting(second_thread), "ikinci başlatma, ilki bitmeden karar verdi"
+    finally:
+        paused_start["gate"].set()
+        first_thread.join(15)
+        second_thread.join(15)
+
+    assert first_result["value"].status_code == 200
+    assert second_result["value"].status_code == 409
+    active = db.scalar(
+        select(func.count()).select_from(AttendanceSession).where(
+            AttendanceSession.status == AttendanceSessionStatus.ACTIVE
+        )
+    )
+    assert active == 1
+
+
+def test_delete_waits_for_concurrent_start_and_refuses_started_session(client, db, setup, paused_start):
+    h = setup["teacher_headers"]
+    session = create_session(client, setup)
+    base = f"/api/v1/attendance/sessions/{session['id']}"
+
+    start_thread, start_result = _in_thread(
+        lambda: client.post(f"{base}/start", headers=h)
+    )
+    assert paused_start["reached"].wait(10)
+    delete_thread, delete_result = _in_thread(lambda: client.delete(base, headers=h))
+    try:
+        assert _still_waiting(delete_thread), "silme, başlatma bitmeden karar verdi"
+    finally:
+        paused_start["gate"].set()
+        start_thread.join(15)
+        delete_thread.join(15)
+
+    assert start_result["value"].status_code == 200
+    assert delete_result["value"].status_code == 409
+    db.expire_all()
+    assert db.get(AttendanceSession, session["id"]).status == AttendanceSessionStatus.ACTIVE
+
+
+def test_start_returns_404_when_session_is_deleted_first(client, db, setup):
+    h = setup["teacher_headers"]
+    session = create_session(client, setup)
+
+    with SessionLocal() as deleter:
+        # Silme uç noktasının yaptığı gibi oturum satırını kilitle ve sil; commit'i beklet.
+        deleter.delete(recognition_service.lock_session(deleter, session["id"]))
+        deleter.flush()
+        start_thread, start_result = _in_thread(
+            lambda: client.post(f"/api/v1/attendance/sessions/{session['id']}/start", headers=h)
+        )
+        try:
+            assert _still_waiting(start_thread), "başlatma, silme bitmeden karar verdi"
+            deleter.commit()
+        finally:
+            deleter.rollback()
+            start_thread.join(15)
+
+    assert start_result["value"].status_code == 404
+
+
+def test_new_session_can_be_created_while_another_is_being_started(client, setup, paused_start):
+    """Başlatma kilitleri, yeni oturumun ders/derslik yabancı anahtar denetimini bekletmemeli (deadlock riski)."""
+    h = setup["teacher_headers"]
+    session = create_session(client, setup)
+    start_thread, start_result = _in_thread(
+        lambda: client.post(f"/api/v1/attendance/sessions/{session['id']}/start", headers=h)
+    )
+    assert paused_start["reached"].wait(10)
+    create_thread, create_result = _in_thread(lambda: create_session(client, setup))
+    try:
+        assert not _still_waiting(create_thread, 5), "yeni oturum, başlatmanın bitmesini bekledi"
+    finally:
+        paused_start["gate"].set()
+        start_thread.join(15)
+        create_thread.join(15)
+
+    assert start_result["value"].status_code == 200
+    assert create_result["value"]["status"] == "planned"
+
+
+@pytest.fixture
+def paused_after_session_lock():
+    """İlk başlatmayı, oturum satırını kilitledikten hemen sonra (ders kilidinden önce) durdurur."""
+    gate, reached = threading.Event(), threading.Event()
+
+    def pause(conn, cursor, statement, parameters, context, executemany):
+        if "FROM attendance_sessions" in statement and " FOR " in statement and not reached.is_set():
+            reached.set()
+            assert gate.wait(15), "kapı açılmadı"
+
+    event.listen(engine, "after_cursor_execute", pause)
+    yield {"gate": gate, "reached": reached}
+    gate.set()
+    event.remove(engine, "after_cursor_execute", pause)
+
+
+@pytest.mark.parametrize("parent", ["course", "room"])
+def test_start_does_not_deadlock_with_course_or_classroom_delete(client, setup, paused_after_session_lock, parent):
+    """Silme önce ders/derslik satırını kilitler, sonra oturumları denetler: başlatmanın tersi sıra."""
+    session = create_session(client, setup)
+    path = {"course": "courses", "room": "classrooms"}[parent]
+    start_thread, start_result = _in_thread(
+        lambda: client.post(f"/api/v1/attendance/sessions/{session['id']}/start", headers=setup["teacher_headers"])
+    )
+    assert paused_after_session_lock["reached"].wait(10)
+    delete_thread, delete_result = _in_thread(
+        lambda: client.delete(f"/api/v1/{path}/{setup[parent]['id']}", headers=setup["admin_headers"])
+    )
+    try:
+        assert not _still_waiting(delete_thread, 5), "silme, başlatmanın oturum kilidini bekledi"
+    finally:
+        paused_after_session_lock["gate"].set()
+        start_thread.join(15)
+        delete_thread.join(15)
+
+    assert delete_result["value"].status_code == 409
+    assert start_result["value"].status_code == 200
+
+
+def test_manual_record_waits_for_session_being_ended(client, db, setup):
+    from app.models import User
+
+    h = setup["teacher_headers"]
+    session = create_session(client, setup)
+    start(client, setup, session["id"])
+    student_id = setup["students"][0]["id"]
+    teacher_user_id = _teacher_user_id(db, setup)
+
+    with SessionLocal() as ender:
+        # Bitirme uç noktasının yaptığı gibi oturum satırını kilitle.
+        locked = recognition_service.lock_session(ender, session["id"])
+        record_thread, record_result = _in_thread(
+            lambda: client.post(
+                f"/api/v1/attendance/sessions/{session['id']}/records", json={"student_id": student_id}, headers=h
+            )
+        )
+        try:
+            assert _still_waiting(record_thread), "manuel kayıt, bitirme sürerken yazıldı"
+            attendance_service.end_session(ender, locked, ender.get(User, teacher_user_id))
+        finally:
+            ender.rollback()
+            record_thread.join(15)
+
+    response = record_result["value"]
+    assert response.status_code == 200, response.text
+    assert response.json()["created"] is False
+    assert response.json()["attendance_status"] == "absent"
+    assert db.scalar(select(func.count()).select_from(AttendanceRecord)) == 3
