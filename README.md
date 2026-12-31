@@ -10,8 +10,11 @@ Yüz tanıma destekli yoklama yönetim sistemi. Bir üniversite bitirme projesid
 >   - yüz tanıma: rızaya dayalı yüz kaydı, WebSocket ile canlı tanıma, öğretmen onaylı inceleme
 > - **Web arayüzü:** React ile yazıldı ([frontend/](frontend/README.md)). Pano, oturumlar, öğrenciler ve yüz kaydı,
 >   dersler, raporlar ve yönetim ekranları API'ye bağlı çalışıyor.
-> - **Henüz yok:** kapı kamerasının arayüze bağlanması. Kapı ekranı şimdilik aktif oturumu gösteriyor; yoklama elle
->   ya da onay bekleyen adaylar üzerinden alınıyor.
+> - **Kamera (yalnızca önizleme):** Oturum ve kapı ekranlarında tarayıcı kamerası var. Kamera yalnızca kullanıcı
+>   **Kamerayı başlat** düğmesine basınca açılır. Bu modda hiçbir kare sunucuya gönderilmez ve kamera yoklama almaz;
+>   yoklama oturum ekranındaki listeden elle alınır.
+> - **Varsayılan olarak kapalı:** arayüzden canlı tanıma. İstemci kodu hazır, ancak gerçek backend ile tam entegrasyonu
+>   ve doğrulaması Faz 6'nın konusudur (bkz. [frontend/README.md](frontend/README.md#kamera)).
 > - **Doğrulanmadı:** gerçek bir yüzle uçtan uca tanıma (bkz. [Sınırlılıklar](#sınırlılıklar)).
 
 ## Özellikler

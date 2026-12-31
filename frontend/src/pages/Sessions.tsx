@@ -47,7 +47,7 @@ export function SessionsPage() {
     <>
       <PageHead
         title="Yoklama oturumları"
-        sub="Oturum önce planlı açılır; başlattığınızda dersliğin kapı kamerası öğrencileri tanımaya başlar."
+        sub="Oturum önce planlı açılır. Başlattıktan sonra yoklamayı oturum ekranından alabilirsiniz."
         actions={<button className="btn primary" onClick={() => setParam("yeni", "1")}><Icon.plus />Yeni oturum</button>}
       />
       <section className="card" style={{ overflow: "hidden" }}>
