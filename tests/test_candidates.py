@@ -8,10 +8,10 @@ from app.database.connection import SessionLocal
 from app.face.engine import FaceAnalysis
 from app.face.matcher import Decision, Match
 from app.models import AttendanceRecord, FaceEnrollment, RecognitionCandidate, User
-from app.models.enums import CandidateStatus, FaceEnrollmentStatus, RecognitionMethod
-from app.services import recognition_service
+from app.models.enums import AttendanceStatus, CandidateStatus, FaceEnrollmentStatus, RecognitionMethod
+from app.services import attendance_service, recognition_service
 from app.services.recognition_service import CandidateError, apply_matches
-from tests.recognition_helpers import active_session, enroll, student_vector, teacher_user_id
+from tests.recognition_helpers import active_session, enroll, student_vector, teacher_user_id, wait_until_blocked
 from tests.test_attendance import setup  # noqa: F401  (fixture)
 
 BASE_URL = "/api/v1/attendance/sessions/{}/candidates"
@@ -105,6 +105,97 @@ def test_approve_when_already_recorded_supersedes(client, db, ctx):
     assert response.status_code in (200, 201), response.text
     body = approve(client, ctx)
     assert body.status_code == 200 and body.json()["status"] == "superseded"
+    assert db.scalar(select(func.count()).select_from(AttendanceRecord)) == 1
+
+
+def record_manually(client, ctx, student_id):
+    return client.post(
+        f"/api/v1/attendance/sessions/{ctx['session'].id}/records", json={"student_id": student_id}, headers=ctx["h"]
+    )
+
+
+def test_manual_record_supersedes_pending_candidate_and_session_can_end(client, db, ctx):
+    created = record_manually(client, ctx, ctx["ids"][0])
+    assert created.status_code == 201, created.text
+    candidate = db.get(RecognitionCandidate, ctx["candidate_id"], populate_existing=True)
+    assert candidate.status == CandidateStatus.SUPERSEDED
+    assert candidate.attendance_record_id == created.json()["id"] and candidate.decided_at is not None
+    assert candidate.decided_by == ctx["actor"]  # adayı elle kayıtla kapatan öğretmen
+    ended = client.post(f"/api/v1/attendance/sessions/{ctx['session'].id}/end", headers=ctx["h"])
+    assert ended.status_code == 200, ended.text
+    assert ended.json()["expired_candidates"] == 0
+
+
+def test_manual_record_closes_candidate_even_if_record_already_exists(client, db, ctx):
+    """Eski sürümden kalan durum: öğrencinin hem kaydı hem bekleyen adayı var."""
+    existing = AttendanceRecord(
+        student_id=ctx["ids"][0], attendance_session_id=ctx["session"].id,
+        attendance_status=AttendanceStatus.PRESENT, recognition_method=RecognitionMethod.MANUAL,
+    )
+    db.add(existing)
+    db.commit()
+    response = record_manually(client, ctx, ctx["ids"][0])
+    assert response.status_code == 200 and response.json()["created"] is False
+    candidate = db.get(RecognitionCandidate, ctx["candidate_id"], populate_existing=True)
+    assert candidate.status == CandidateStatus.SUPERSEDED and candidate.attendance_record_id == existing.id
+
+
+def test_manual_record_and_candidate_are_saved_together(client, db, ctx, monkeypatch):
+    """Aday kapatılamazsa kayıt da yazılmamalı (tek işlem)."""
+    def fail(*args, **kwargs):
+        raise RuntimeError("aday kapatılamadı")
+
+    monkeypatch.setattr(recognition_service, "supersede_pending", fail)
+    with pytest.raises(RuntimeError, match="aday kapatılamadı"):
+        record_manually(client, ctx, ctx["ids"][0])
+    assert db.scalar(select(func.count()).select_from(AttendanceRecord)) == 0
+
+
+def test_manual_record_leaves_other_students_candidates_pending(client, db, ctx):
+    assert record_manually(client, ctx, ctx["ids"][1]).status_code == 201
+    candidate = db.get(RecognitionCandidate, ctx["candidate_id"], populate_existing=True)
+    assert candidate.status == CandidateStatus.PENDING
+
+
+def test_manual_record_waits_for_inflight_recognition_and_supersedes_its_candidate(client, db, ctx):
+    """Elle kayıt sırasında işlenen kare aday açarsa, o aday da beklemede kalmamalı."""
+    session_id, student_id = ctx["session"].id, ctx["ids"][1]
+    with SessionLocal() as holder:
+        # Tanıma işlemi gibi: oturum satırını kilitle, aday ekle, henüz commit etme.
+        recognition_service.lock_session(holder, session_id)
+        holder.add(RecognitionCandidate(attendance_session_id=session_id, student_id=student_id, similarity=0.4))
+        holder.flush()
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(r=record_manually(client, ctx, student_id)))
+        thread.start()
+        assert wait_until_blocked(thread), "elle kayıt, işlenen kareyi beklemedi"
+        holder.commit()
+    thread.join(timeout=30)
+    assert result["r"].status_code == 201, result["r"].text
+    candidate = db.scalar(select(RecognitionCandidate).where(RecognitionCandidate.student_id == student_id))
+    assert candidate.status == CandidateStatus.SUPERSEDED
+
+
+def test_approve_waits_for_inflight_recognition_without_deadlock(client, db, ctx):
+    """Tanıma önce kaydı sonra adayı, onay önce adayı sonra kaydı kilitler: onay, oturum kilidinde beklemeli."""
+    from app.models import AttendanceSession
+
+    session_id, student_id = ctx["session"].id, ctx["ids"][0]
+    with SessionLocal() as holder:
+        # Yüksek puanlı kare gibi: oturumu kilitle, kaydı yaz, adayı sonra kapat.
+        recognition_service.lock_session(holder, session_id)
+        result = attendance_service.record_attendance(
+            holder, holder.get(AttendanceSession, session_id), student_id, AttendanceStatus.PRESENT,
+            RecognitionMethod.FACE, holder.get(User, ctx["actor"]), confidence=0.8, commit=False,
+        )
+        response = {}
+        thread = threading.Thread(target=lambda: response.update(r=approve(client, ctx)))
+        thread.start()
+        assert wait_until_blocked(thread), "onay, işlenen kareyi beklemedi"
+        recognition_service.supersede_pending(holder, session_id, student_id, result.record.id)
+        holder.commit()
+    thread.join(timeout=30)
+    assert response["r"].status_code == 200 and response["r"].json()["status"] == "superseded"
     assert db.scalar(select(func.count()).select_from(AttendanceRecord)) == 1
 
 

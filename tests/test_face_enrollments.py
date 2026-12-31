@@ -1,14 +1,17 @@
 import json
 import os
+import threading
 
 import pytest
 from cryptography.fernet import Fernet
 from sqlalchemy import select
 
 from app.face.crypto import EmbeddingCipher
+from app.database.connection import SessionLocal
 from app.face.engine import FaceAnalysis
 from app.models import AuditLog, FaceEnrollment, Student
 from tests.face_fakes import make_frame, unit_vector, vector_with_similarity
+from tests.recognition_helpers import wait_until_blocked
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 BASE = unit_vector(0)
@@ -91,6 +94,22 @@ def test_full_lifecycle(client, admin_headers, student, scripted, db):
 def test_create_twice_conflicts(client, admin_headers, student):
     assert create(client, admin_headers, student.id).status_code == 201
     assert create(client, admin_headers, student.id).status_code == 409
+
+
+def test_concurrent_create_conflicts(client, admin_headers, student, db):
+    """İki istek aynı anda 'kayıt yok' görürse ikincisi 500 değil 409 almalı."""
+    student_id = student.id
+    with SessionLocal() as first:
+        first.add(FaceEnrollment(student_id=student_id))
+        first.flush()  # henüz commit edilmedi: ikinci istek bu kaydı göremez, eklerken bekler
+        result = {}
+        thread = threading.Thread(target=lambda: result.update(r=create(client, admin_headers, student_id)))
+        thread.start()
+        assert wait_until_blocked(thread), "ikinci istek ilkini beklemedi"
+        first.commit()
+    thread.join(timeout=30)
+    assert result["r"].status_code == 409, result["r"].text
+    assert len(db.scalars(select(FaceEnrollment)).all()) == 1
 
 
 def test_unknown_student_404(client, admin_headers):

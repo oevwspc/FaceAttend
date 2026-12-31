@@ -143,7 +143,9 @@ def _find_record(db: Session, session_id: int, student_id: int) -> AttendanceRec
     )
 
 
-def supersede_pending(db: Session, session_id: int, student_id: int, record_id: int) -> None:
+def supersede_pending(
+    db: Session, session_id: int, student_id: int, record_id: int, decided_by: int | None = None
+) -> None:
     db.execute(
         update(RecognitionCandidate)
         .where(
@@ -151,7 +153,12 @@ def supersede_pending(db: Session, session_id: int, student_id: int, record_id: 
             RecognitionCandidate.student_id == student_id,
             RecognitionCandidate.status == CandidateStatus.PENDING,
         )
-        .values(status=CandidateStatus.SUPERSEDED, attendance_record_id=record_id, decided_at=datetime.now(UTC))
+        .values(
+            status=CandidateStatus.SUPERSEDED,
+            attendance_record_id=record_id,
+            decided_by=decided_by,
+            decided_at=datetime.now(UTC),
+        )
     )
 
 
@@ -227,15 +234,17 @@ def _apply_one(db: Session, session: AttendanceSession, actor: User, face: FaceA
     return FaceOutcome(PENDING_REVIEW, face.box, face.score, student, similarity, candidate_id=candidate_id)
 
 
-def lock_session(db: Session, session_id: int, shared: bool = False) -> AttendanceSession | None:
-    """Oturum satırını kilitler ve güncel halini okur.
+def lock_session(db: Session, session_id: int) -> AttendanceSession | None:
+    """Oturum satırını kilitler (FOR UPDATE) ve güncel halini okur.
 
-    Kilit sırası her yerde aynıdır (önce oturum, sonra adaylar): bitirme FOR UPDATE, tanıma ve onay FOR SHARE.
+    Kayıt veya aday yazan her işlem (tanıma, onay, elle kayıt, bitirme) önce bu kilidi alır; aynı oturumda sırayla
+    çalışırlar. Paylaşımlı kilit yetmez: kayıtları ve adayları farklı sırada kilitleyen iki işlem birbirini bekler
+    (deadlock) veya biri ötekinin henüz commit edilmemiş kaydını görmeden aday açar.
     """
     return db.scalar(
         select(AttendanceSession)
         .where(AttendanceSession.id == session_id)
-        .with_for_update(read=shared)
+        .with_for_update()
         .execution_options(populate_existing=True)
     )
 
@@ -245,10 +254,10 @@ def apply_matches(
 ) -> list[FaceOutcome]:
     """Bir karedeki tüm yüzlerin kararlarını tek işlemde uygular.
 
-    Oturum satırı paylaşımlı kilitlenir: aynı anda bitirilen oturuma kayıt veya aday düşmez.
+    Oturum satırı kilitlenir: aynı anda bitirilen oturuma kayıt veya aday düşmez, başka kameranın karesi beklenir.
     """
     try:
-        session = lock_session(db, session_id, shared=True)
+        session = lock_session(db, session_id)
         if session is None or session.status != AttendanceSessionStatus.ACTIVE:
             raise SessionClosed
         actor = db.get(User, actor_id)
@@ -270,7 +279,9 @@ class CandidateError(Exception):
         self.status_code = status_code
 
 
-def _lock_candidate(db: Session, candidate_id: int) -> RecognitionCandidate:
+def _lock_candidate(
+    db: Session, candidate_id: int, allowed: tuple[CandidateStatus, ...] = (CandidateStatus.PENDING,)
+) -> RecognitionCandidate:
     candidate = db.scalar(
         select(RecognitionCandidate)
         .where(RecognitionCandidate.id == candidate_id)
@@ -279,7 +290,7 @@ def _lock_candidate(db: Session, candidate_id: int) -> RecognitionCandidate:
     )
     if candidate is None:
         raise CandidateError("Aday bulunamadı.", 404)
-    if candidate.status != CandidateStatus.PENDING:
+    if candidate.status not in allowed:
         raise CandidateError("Bu aday zaten karara bağlanmış.", 409)
     return candidate
 
@@ -292,8 +303,11 @@ def approve_candidate(db: Session, candidate_id: int, user: User) -> Recognition
         )
         if session_id is None:
             raise CandidateError("Aday bulunamadı.", 404)
-        session = lock_session(db, session_id, shared=True)  # önce oturum, sonra aday (kilit sırası)
-        candidate = _lock_candidate(db, candidate_id)
+        session = lock_session(db, session_id)  # önce oturum, sonra aday (kilit sırası)
+        candidate = _lock_candidate(db, candidate_id, (CandidateStatus.PENDING, CandidateStatus.SUPERSEDED))
+        if candidate.status == CandidateStatus.SUPERSEDED:
+            db.rollback()  # Öğrencinin kaydı zaten var: hata değil, aday olduğu gibi döner.
+            return candidate
         if session.status != AttendanceSessionStatus.ACTIVE:
             raise CandidateError("Oturum yoklamaya açık değil; aday onaylanamaz.", 409)
         enrollment_active = db.scalar(

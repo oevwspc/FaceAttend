@@ -9,12 +9,12 @@ from sqlalchemy import delete, func, select
 from app.database.connection import SessionLocal
 from app.face.crypto import EmbeddingCipher
 from app.face.engine import FaceAnalysis
-from app.face.matcher import Decision, Match
+from app.face.matcher import Decision, Gallery, Match, match_faces
 from app.models import AttendanceRecord, CourseEnrollment, FaceEnrollment, RecognitionCandidate
 from app.models.enums import AttendanceSessionStatus, CandidateStatus, FaceEnrollmentStatus, RecognitionMethod
 from app.services import recognition_service
 from app.services.recognition_service import SessionClosed, apply_matches, load_gallery
-from tests.recognition_helpers import active_session, enroll, student_vector, teacher_user_id
+from tests.recognition_helpers import active_session, enroll, student_vector, teacher_user_id, wait_until_blocked
 from tests.test_attendance import setup  # noqa: F401  (fixture)
 
 BOX = (10, 20, 120, 120)
@@ -55,6 +55,16 @@ def test_high_match_records_with_face_method_and_confidence(db, ctx):
     assert message["student"]["student_number"] == "N0"
     assert message["similarity"] == pytest.approx(0.71)
     assert "embedding" not in message
+
+
+def test_perfect_match_with_rounding_error_is_recorded(db, ctx):
+    """Puan 1'i yuvarlama kadar aşınca kayıt, veritabanındaki 0-1 kuralına takılmamalı."""
+    sid = ctx["ids"][0]
+    rounded_up = student_vector(0) * np.nextafter(np.float32(1), np.float32(2))
+    matches = match_faces(Gallery.from_samples({sid: [student_vector(0)]}), [rounded_up], 0.363, 0.5)
+    [outcome] = apply_matches(db, ctx["session"].id, ctx["actor"], [face()], matches)
+    assert outcome.result == "recognized_and_recorded"
+    assert db.get(AttendanceRecord, outcome.record_id).confidence == 1.0
 
 
 def test_high_match_is_late_after_threshold(db, setup):  # noqa: F811
@@ -214,6 +224,57 @@ def test_concurrent_borderline_creates_single_candidate(db, ctx):
     candidate = db.scalar(select(RecognitionCandidate))
     assert candidate.seen_count == 2
     assert count(db, RecognitionCandidate) == 1
+
+
+@pytest.fixture
+def two_cameras(ctx, monkeypatch):
+    """İki kameranın karelerini iç içe işler: ilk kare, ilk yüzünü işledikten sonra ikinci kare beklerken durur."""
+    original, reached, gate = recognition_service._apply_one, threading.Event(), threading.Event()
+
+    def pause_after_first_face(*args):
+        outcome = original(*args)
+        if not reached.is_set():
+            reached.set()
+            assert gate.wait(30), "kapı açılmadı"
+        return outcome
+
+    monkeypatch.setattr(recognition_service, "_apply_one", pause_after_first_face)
+    session_id, actor, results = ctx["session"].id, ctx["actor"], {}
+
+    def process(name, matches):
+        with SessionLocal() as session:
+            results[name] = [o.result for o in apply_matches(session, session_id, actor, [face()] * len(matches), matches)]
+
+    def run(first, second):
+        threads = [threading.Thread(target=process, args=("first", first)),
+                   threading.Thread(target=process, args=("second", second))]
+        try:
+            threads[0].start()
+            assert reached.wait(15)
+            threads[1].start()
+            assert wait_until_blocked(threads[1]), "ikinci kare, ilk karenin bitmesini beklemedi"
+        finally:
+            gate.set()
+            for thread in threads:
+                if thread.ident is not None:
+                    thread.join(timeout=30)
+        return results
+
+    return run
+
+
+def test_two_cameras_seeing_same_students_in_opposite_order_do_not_deadlock(db, ctx, two_cameras):
+    a, b, _ = ctx["ids"]
+    results = two_cameras([rec(a), rec(b)], [rec(b), rec(a)])
+    assert results == {"first": ["recognized_and_recorded"] * 2, "second": ["duplicate_attendance"] * 2}
+    assert count(db, AttendanceRecord) == 2
+
+
+def test_second_camera_does_not_leave_candidate_for_recorded_student(db, ctx, two_cameras):
+    sid = ctx["ids"][0]
+    results = two_cameras([rec(sid)], [review(sid)])
+    assert results == {"first": ["recognized_and_recorded"], "second": ["duplicate_attendance"]}
+    assert count(db, RecognitionCandidate) == 0
 
 
 def test_outcome_to_message_shapes():

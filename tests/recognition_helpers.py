@@ -1,11 +1,13 @@
 """Tanıma testleri için veritabanı yardımcıları (sentetik veri)."""
 
 import os
+import time
 from datetime import timedelta
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import select, text
 
+from app.database.connection import engine
 from app.face.crypto import EmbeddingCipher
 from app.models import AttendanceSession, FaceEnrollment, User
 from app.models.enums import AttendanceSessionStatus, FaceEnrollmentStatus
@@ -43,6 +45,23 @@ def active_session(db, setup, minutes_ago: float = 0) -> AttendanceSession:
     db.add(session)
     db.commit()
     return session
+
+
+def wait_until_blocked(thread, timeout: float = 15) -> bool:
+    """İş parçacığının isteği veritabanında bir kilidi beklemeye başlayana kadar bekler.
+
+    Sabit süre beklemek yerine PostgreSQL'e sorulur. İstek kilit beklemeden biterse False döner.
+    """
+    waiting = text(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    deadline = time.monotonic() + timeout
+    while thread.is_alive() and time.monotonic() < deadline:
+        with engine.connect() as connection:
+            if connection.scalar(waiting):
+                return True
+        time.sleep(0.02)
+    return False
 
 
 def teacher_user_id(db, username: str = "hoca") -> int:

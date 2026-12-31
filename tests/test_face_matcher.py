@@ -30,6 +30,15 @@ def test_decision_boundaries(similarity, decision):
     assert match.decision == decision
 
 
+def test_similarity_never_exceeds_one():
+    """float32 yuvarlaması iç çarpımı 1'in çok az üstüne çıkarabilir; puan yine de 0-1 aralığında kalmalı."""
+    base = unit_vector(0)
+    rounded_up = base * np.nextafter(np.float32(1), np.float32(2))
+    assert float(base @ rounded_up) > 1.0
+    [match] = match_faces(Gallery.from_samples({1: [base]}), [rounded_up], LOW, HIGH)
+    assert match == Match(1, 1.0, Decision.RECORD)
+
+
 def test_unknown_has_no_identity():
     gallery = Gallery.from_samples({1: [unit_vector(0)]})
     [match] = match_faces(gallery, [unit_vector(1)], LOW, HIGH)
