@@ -1,5 +1,9 @@
 # Üçüncü taraf bileşenler
 
+FaceAttend'in kendi kaynak kodu [MIT Lisansı](LICENSE) ile lisanslanmıştır. Aşağıdaki bileşenler bu projenin
+parçası değildir ve **kendi lisanslarına tabidir**. Projenin MIT lisansı bu lisansların yerini almaz ve onları
+değiştirmez.
+
 ## Yüz tanıma modelleri
 
 Model dosyaları bu depoda **bulunmaz**. `scripts/download_models.py` dosyaları resmi kaynaktan indirir ve SHA256 ile
